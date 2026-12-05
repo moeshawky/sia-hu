@@ -133,8 +133,9 @@ Discipline rules:
 | `mypy src/` | PASS (69 source files) |
 | `python3 -m pytest -q` | **1753 passed, 13 skipped**, 0 failed |
 
-Single root project `sia-hu` (one `pyproject.toml`, one toolchain;
-`testpaths = ["capture-proxy/tests", "model_headroom/tests", "tests"]`).
+Single root project `sia-hu` (one `pyproject.toml`, one toolchain; current
+`testpaths = ["model_headroom/tests", "tests"]` at `pyproject.toml:109`, corrected 2026-12-05 —
+the earlier three-entry value is stale; see § 28).
 Verify chain from repo root: `ruff check . && ruff format --check . && mypy src/ && pytest`.
 
 ### 3.2 Environment requirement (measured)
@@ -1089,7 +1090,7 @@ Wave record for this release, measured from the commits themselves (message bodi
 are the evidence; every row is reproducible with `git show <sha>`). This wave supersedes the
 counts in § 3.1/§ 3.4: at `aa91aad` the verify env reports **`mypy src/` 82 files** and
 **root `pytest` 1363 passed / 53 skipped** (recorded in the `aa91aad` commit message; the root
-`testpaths` is `model_headroom/tests` + `tests`, `pyproject.toml:106`).
+`testpaths` is `model_headroom/tests` + `tests`, `pyproject.toml:109`).
 
 | Commit | Date | What changed (measured from commit) |
 |--------|------|--------------------------------------|
@@ -1155,3 +1156,52 @@ status; re-visit integration when a shipped surface begins reading the record.
 M-doc are this roadmap's plan. Update at every phase transition; correct
 stale numbers at the same time, marking them SUPERSEDED rather than deleting
 them.*
+
+---
+
+## 28. Post-audit test-infrastructure arc — commits `8c77673`..`2d495ce` (2026-12-05)
+
+Appended record for `aa91aad..2d495ce`, the commits after § 27. Every subject below was read from
+`git log origin/main --oneline`; provenance is `RELEASE-GAP-LEDGER.json` gaps 12 and 14 (compiled
+2026-12-05, head `dfa0ed0`) and `model_headroom/tests/golden/MANIFEST.json`. This section is
+append-only: § 27 and the 2026-11-15 records stay as written. The two in-place corrections above
+(§ 3.1 `testpaths` list, § 27 `pyproject.toml` coordinate) name the moving tree, not dated
+measurements; the current values are `testpaths = ["model_headroom/tests", "tests"]`
+(`pyproject.toml:109`) and `addopts = "-v --tb=short"` (`:111`).
+
+### Refusal-math audit — six findings fixed
+
+`bfe245f` "Fix six refusal-direction audit findings (S1-S5, S8)" closes gap-14: MA mask identified
+on raw rows before winsorization; axis-aware `cohen_d` report presentation; shipped direction
+normalized from the float64-accumulated difference; selection-error counts on the per-layer basis;
+`lm_head`/`embed` vocab-space name gate with a `--force` escape hatch; kind-mismatch refusal for
+mixed-axis paired comparisons. Audit probes were measured at `ef3373b`; probe-flip evidence and
+the verify chain (ruff/format clean, `mypy src/` clean, full pytest with a failure set identical to
+the clean baseline on the audit host) are recorded in gap-14 provenance. S6, O1, and O2 remain
+documentation-grade and were not changed by this wave (gap-14 `suggested_next`).
+
+### Golden seals, fleet convergence, and the restored root suite
+
+| Commit | Subject on `origin/main` | Test-infrastructure effect |
+|--------|--------------------------|----------------------------|
+| `8c77673` | Pin golden locks to CPU; regenerate fixtures for CI determinism | `cpu_determinism` pin (device=cpu, one thread, deterministic algorithms), MANIFEST seals keyed by environment fingerprint, fail-closed `GOLDEN SEAL MISSING` dump, G3/G4 regeneration hash pairs (gap-12) |
+| `8779b86` | Seal GitHub-runner golden environment from CI run 47505235753 | seal `ec095dae8aefb95b` (EPYC 7763 / AVX2) |
+| `ef3373b` | Seal second GitHub-runner SKU (EPYC 9V74) from CI run 47505736907 | seal `be5f8b8ac42d44c3`; AMD fleet content-stable across SKUs |
+| `d895b6a` | Seal third GitHub-runner SKU (Xeon 8573C) from CI run 47519482705 | seal `8fd0922b25a0b472`; Intel fleet SKU byte-identical to the dev host |
+| `6e18b53` | Seal fourth GitHub-runner SKU (Xeon 6975P-C) from CI run 47520351563 | seal `3c1a1b52d87c506a`; five environment seals total |
+| `e4230b4` | Converge golden seals to vendor-family granularity on measured payload equality (EPYC 9V45, Xeon 8370C) | three additive family entries, exact-SKU precedence, fail-closed posture unchanged; per-SKU chase terminated on the measured content-class census; later CI run `47522470545` green with zero golden-seal events |
+| `9a37a9c` | Restore carrier test suite from the retired nested checkout into root tests/ | carrier tests now live in root `tests/`; `tests/` is the second `testpaths` entry |
+| `780a7b6` | Raise version to 0.7.05 for the post-audit release | current release target |
+| `03281ad` | Pin coverage floor at 90 (measured carrier floor 92 minus oscillation) | `fail_under = 90` at `pyproject.toml:120` — enforced, disclosed in its own comment |
+| `2d495ce` | Align publish.yml sdist forbid list with the actual exclude policy | worktree HEAD for this documentation wave |
+
+**Byte identity is host dispatch, not device.** Gap-12's elimination matrix refutes device,
+threads, wheel, and glibc as drift channels and confirms runtime kernel dispatch; the AMD fleet
+(EPYC 7763, 9V74, 9V45) and the Intel dev host plus fleet (8559C, 8573C, 6975P-C, 8370C) compute
+different last-digit float32 values for the same frozen reprs on 7 of 8 fixtures, while G6 is
+host-invariant. Content-classes equal vendor-family-classes; the registry licenses three families
+(AMD AVX2/AVX512 → `ec095dae8aefb95b`, INTEL AVX512 → `1fd0a3dcce3666d3`) and leaves **Intel AVX2**
+and **ARM** deliberately unlicensed — both fail closed with a payload dump by design. The fleet's
+own fail-closed dumps became the census that licensed the families layer; adding a numeric
+tolerance would turn the lock into a decorative one. Mechanics, decode procedure, worked example,
+and the full hash-transition record are in `model-headroom/golden-seals.md`.
