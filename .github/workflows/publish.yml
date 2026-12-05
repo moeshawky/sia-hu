@@ -38,7 +38,27 @@ jobs:
           root = names[0].split('/', 1)[0] if names else ''
           prefix = root + '/'
           rel = [n[len(prefix):] if n.startswith(prefix) else n for n in names]
-          forbidden = ('capture-proxy/', 'docs/maintenance/', 'SESSION-', 'AGENTS.md', '.pi/', '.codegraph/')
+          # Forbid the actual public-policy exclude set: the 13 paths the
+          # public .gitignore forbids (.gitignore:42 + :66-78, per the AGENTS
+          # gate), plus the dev-only .codegraph/ cache (.gitignore:45) carried
+          # from the retired tuple. The nested-era 'capture-proxy/' and the
+          # never-forbidden 'docs/maintenance/' prefixes were stale.
+          forbidden = (
+              '.annotations/',
+              '.codegraph/',
+              '.githooks/',
+              '.maat/',
+              '.maintenance/',
+              '.mcp.json',
+              '.opencode/',
+              '.opencode/agents/',
+              '.pi/',
+              'AGENTS.md',
+              'SESSION-',
+              'failed_reason.txt',
+              'next-session.md',
+              'thoughts.jsonl',
+          )
           leaks = [n for n in rel if n.startswith(forbidden)]
           print('\\n'.join(sorted(names)))
           assert not leaks, f'sdist leaks non-public surface: {leaks}'
