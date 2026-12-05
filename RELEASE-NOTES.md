@@ -1,3 +1,85 @@
+# sia-hu 0.7.05 — Release Notes
+
+*2026-12-05. Audit-closure, test-restoration, and documentation-realignment release on top of
+0.7.04. No new user-facing surface and no scoring-contract change: the legacy scoring goldens
+were untouched across the whole wave. PEP 440 canonical: `0.7.05` publishes as `0.7.5`; the
+release tag is `v0.7.05`. Wheel and sdist filenames carry the canonical `0.7.5`; the wheel
+METADATA carries the literal `0.7.05` — measured after the release build with
+`unzip -p dist/sia_hu-0.7.5-py3-none-any.whl '*/METADATA' | grep ^Version`.*
+
+## The 0.7.05 arc (13 commits, `bfe245f..ea2a55b`)
+
+- **Refusal-direction math audit closed** (`bfe245f`, gap-14 closed-with-evidence): six
+  confirmed findings S1–S5, S8 fixed — MA mask identified on raw rows before winsorization,
+  axis-aware `cohen_d` report presentation, shipped direction normalized from the
+  float64-accumulated difference, selection-error counts on the per-layer basis, an
+  `lm_head`/`embed` vocab-space name gate with a `--force` escape hatch, and kind-mismatch
+  refusal for mixed-axis paired comparisons. Every fix carries before/after probe witnesses
+  (ledger gap-14 provenance). The refusal-pipeline output changes are the defects being fixed;
+  the frozen scoring contract did not move.
+- **Golden-seal vendor-family convergence** (`e4230b4`, gap-12 closed-with-evidence): the
+  fail-closed environment-seal registry grew evidence-licensed vendor families (AMD/ubuntu-26.04
+  AVX2 and AVX512; INTEL/ubuntu-26.04 AVX512) with exact-SKU precedence retained, after an
+  8-environment census showed zero intra-vendor payload divergence. Unlicensed environments
+  still fail closed with a payload dump; no tier-1 tolerance was introduced anywhere.
+- **Carrier test suite restored** (`9a37a9c`, gap-01 closed-with-evidence): all 35 restored
+  carrier test files plus conftest, 719 test functions (760 parametrized), zero assertions
+  deleted, zero quarantined. Carrier coverage 41.9% → **91.90%** (283 missed of 3,495
+  statements; see the coverage note below — the figure oscillates ±0.03pp across runs on one
+  threading-dependent branch). Suite: 1460 passed / 13 skipped → **2232 passed / 14 skipped**;
+  the 14th skip is an environment skip native to the restored carrier suite
+  (`tests/test_taskclass_adversarial.py`).
+- **Coverage floor pinned** (`03281ad`): `fail_under = 90`, set below the carrier floor's
+  oscillation band. See "Coverage truth, two probe scopes" below — the floor applies to the
+  report total, and what the total contains depends on how the probe names its sources.
+- **publish.yml audit aligned** (`2d495ce`): the sdist forbid list now enumerates the actual
+  13-path public exclusion policy it always claimed to enforce.
+- **Docs wave — full rehaul** (`67746d5` `229761a` `964a80a` `212b46b` `a027b55` `6821dde`
+  `ea2a55b`): every `docs/` file re-measured against the tree — reference layer rebuilt from
+  argparse and config-resolution sites, carrier and authority pages realigned with measured
+  code behavior, README and guides realigned. Recorded: the rehaul census closed 60 drift
+  findings (the census artifact lives on the private line; the closed findings are visible as
+  the corrected doc pages themselves).
+
+## Install
+
+`pip install sia-hu==0.7.05` (carrier base) or
+`pip install "sia-hu[headroom,gguf]==0.7.05"` (authority scoring). The index serves the
+canonical `0.7.5`; the `==0.7.05` specifier normalizes to it. Post-publish cold-install proofs
+for this exact build are scheduled in `PUBLISH-RUNBOOK.md` and belong to the publish lane —
+the install matrix below is the 0.7.0b3/0.7.04-era record, not a 0.7.05 claim.
+
+## Coverage truth, two probe scopes (measured on the release line)
+
+`[tool.coverage.run].source` names three packages, but the report's total depends on the probe:
+`--cov=model_headroom` (package-name scope) resolves to the repository's tests-only
+`model_headroom/` directory — every file in it matches the `*/tests/*` omit — so that report
+carries only `capture_proxy` and `sia` and its total (91.66%) clears the 90 floor. The honest
+three-package figure needs path-scoped sources (`--cov=src/...`):
+
+| Scope | capture_proxy | model_headroom | sia | report total | fail_under=90 |
+|---|---|---|---|---|---|
+| path-scoped `src/` (three packages) | 91.90% (283/3495) | 85.34% (1107/7552) | 88.04% (25/209) | **87.43%** | not reached on the three-package total |
+| package-name scope (`--cov=capture_proxy --cov=model_headroom --cov=sia`) | 91.87% (284/3495) | — (never reported) | 88.04% (25/209) | 91.66% | reached |
+
+CI runs bare `uv run pytest -q` — coverage is not part of the CI gate, so the floor fires only
+in explicit `--cov` runs; the per-package numbers above are what the floor protects. The
+carrier's 283-vs-284 missed-line delta between the two runs *is* the oscillation the floor
+comment documents. Full figures with commands: `VERIFICATION-RESULTS.json`.
+
+## CI evidence (measured via gh)
+
+Green on Python 3.12 + 3.13 at: `e4230b4` (run 47522470545), `9a37a9c` (47525308466),
+`780a7b6` (47526924720), `03281ad` (47527154676), `2d495ce` (47527285457), `6821dde`
+(47533530409), `ea2a55b` (47533584761). Honest carve-out: `bfe245f`'s run (47519482705) went
+red **only** in the golden tier as designed — fail-closed `GOLDEN SEAL MISSING` when GitHub
+re-homed the runner to an unsealed Intel SKU; its tier-1 payloads decoded byte-identical to the
+primary seal (zero regressions from the fix), and the gap-12 convergence at `e4230b4` ended
+per-SKU seal churn. The version bump `780a7b6` held the literal/canonical split: three
+literals + generated lock entry, nothing else.
+
+---
+
 # sia-hu 0.7.04 — Release Notes (final)
 <!-- Integrated verbatim from /tmp/opencode/deliverables/RELEASE-NOTES.md at dfa0ed0 (2026-12-05, DOCUMENTARIAN).
      Cross-refs: RELEASE-READINESS.md (gate evidence), ARCHITECTURAL-DECISIONS.md (decision records),

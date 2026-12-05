@@ -5,6 +5,37 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.05] - 2026-12-05
+
+Audit-closure and test-restoration release on the public line (`bfe245f..ea2a55b`, 13 commits);
+no new user-facing surface, no scoring-contract change — the legacy goldens were untouched
+across the wave. PEP 440 canonical 0.7.5; tag v0.7.05; filenames carry 0.7.5, wheel METADATA
+carries the literal 0.7.05.
+
+### Fixed
+- Refusal-direction pipeline: six audit findings (S1-S5, S8) fixed at `bfe245f` with before/after
+  probe witnesses (ledger gap-14) — MA mask on raw rows pre-winsorization, axis-aware `cohen_d`
+  presentation, shipped direction normalized from the float64-accumulated difference, per-layer
+  selection-error counts, `lm_head`/`embed` vocab-space name gate with `--force` escape, and
+  kind-mismatch refusal for mixed-axis paired comparisons.
+
+### Changed
+- Golden-seal registry converged to vendor-family granularity at `e4230b4` (gap-12
+  closed-with-evidence): evidence-licensed families (AMD AVX2/AVX512, Intel AVX512) with
+  exact-SKU precedence; fail-closed posture unchanged; no tier-1 tolerance introduced.
+- Carrier test suite restored from the retired nested checkout into root `tests/` at `9a37a9c`
+  (gap-01 closed-with-evidence): 35 files, 719 functions (760 parametrized), zero assertions
+  deleted; carrier coverage 41.9% -> 91.9% (283 missed / 3,495 statements); suite now
+  2232 passed / 14 skipped.
+- Coverage floor `fail_under = 90` added at `03281ad`; the floor sits below the carrier's
+  documented +-1pp threading oscillation. Three-package path-scoped total: 87.43%
+  (capture_proxy 91.90%, model_headroom 85.34%, sia 88.04%) — recorded in
+  `VERIFICATION-RESULTS.json`.
+- `publish.yml` sdist audit forbid list aligned to the actual 13-path public exclusion policy
+  at `2d495ce`.
+- Documentation full rehaul across seven commits (`67746d5..ea2a55b`): every `docs/` file
+  re-measured against the tree; the rehaul census closed 60 drift findings (recorded).
+
 ## [0.7.04] - 2026-12-05
 
 Promote the 0.7.0b3 release candidate to final; no contract changes since the
