@@ -10,20 +10,20 @@ artifacts but never scores — see the README).
 
 ## 1. Install
 
-From the repo root (`/kaggle/working/sia-hu`):
+From the repo root (`<repo-root>`):
 
 ```bash
 pip install -e ".[headroom]"
 ```
 
-This installs the `sia-hu` package (version 0.7.04, `pyproject.toml:7`) in
-editable mode plus the `headroom` extra (`pyproject.toml:30-37`): `torch>=2.15`,
+This installs the `sia-hu` package (version 0.7.05, `pyproject.toml:7`) in
+editable mode plus the `headroom` extra (`pyproject.toml:39-46`): `torch>=2.15`,
 `numpy>=2.5.4`, `safetensors>=0.8.0`, `huggingface_hub>=2.4`, `transformers>=5.22.1`,
-`accelerate>=1.15`. The base install (`pip install -e .`, `pyproject.toml:14-19`)
+`accelerate>=1.15`. The base install (`pip install -e .`, `pyproject.toml:13-18`)
 pulls only FastAPI/uvicorn/httpx/pydantic — no torch — so `.[headroom]` is required
 for scoring (`docs/model-headroom/README.md:17-19`).
 
-The `model-headroom` entry point is declared at `pyproject.toml:44`:
+The `model-headroom` entry point is declared at `pyproject.toml:58`:
 `model-headroom = "model_headroom.cli:main"`.
 
 Verify the install:
@@ -34,13 +34,14 @@ model-headroom --help
 
 ## 2. Run — base analysis (model files only)
 
-Point `model-headroom` at an accessible HuggingFace model directory. The Qwen3-0.6B
-model is available on this machine:
+Point `model-headroom` at an accessible HuggingFace model directory. The commands
+below use a Qwen3-0.6B checkpoint as an **example model path**; substitute any local
+directory containing a `config.json` (see §6, troubleshooting):
 
 ```bash
 model-headroom \
   --model-name qwen3-0.6b \
-  --model-path /kaggle/input/models/qwen-lm/qwen-3/transformers/0.6b/1
+  --model-path <model-path>
 ```
 
 GPU-accelerated invocation (when an accelerator is available):
@@ -48,16 +49,16 @@ GPU-accelerated invocation (when an accelerator is available):
 ```bash
 model-headroom \
   --model-name qwen3-0.6b \
-  --model-path /kaggle/input/models/qwen-lm/qwen-3/transformers/0.6b/1 \
+  --model-path <model-path> \
   --device cuda
 ```
 
-Default (`--device auto`) resolves to the first available accelerator (cuda preferred), else CPU. `--device cpu` forces CPU. `--device` is declared at `cli.py:162-167`.
+Default (`--device auto`) resolves to the first available accelerator (cuda preferred), else CPU. `--device cpu` forces CPU. `--device` is declared at `cli.py:192-198`.
 
-`--model-path` must be a directory containing `config.json` (`cli.py:239-247`,
+`--model-path` must be a directory containing `config.json` (`cli.py:703-717`,
 `models/loader.py:59-74`). The architecture is auto-detected from the config
-(`models/loader.py:126-241`); Qwen3-0.6B has no `num_experts`, so it is classified `dense`
-(`models/loader.py:157-160`).
+(`models/loader.py:126-241`); a dense checkpoint has no `num_experts`, so it is
+classified `dense` (`models/loader.py:157-160`).
 
 ### What the base report shows
 
@@ -66,18 +67,18 @@ training data is skipped:
 
 | Signal | Status | Why |
 |--------|--------|-----|
-| Loss Saturation | SKIPPED | no `--loss-curve` (`analysis/orchestrator.py:237-253`) |
-| Growth Factor | SKIPPED | no `--isoflop` (`analysis/orchestrator.py:255-271`) |
-| Effective Rank | SKIPPED | no `--weight-pairs-file` (`analysis/orchestrator.py:273-363`) |
-| Grad Weight Ratio | SKIPPED | no `--weight-pairs-file` (`analysis/orchestrator.py:365-404`) |
-| Dead Neurons | SKIPPED | no `--mlp-activations-file` (`analysis/orchestrator.py:406-453`) |
-| Load Balance | SINGLE EXPERT | dense model, one expert (`analysis/orchestrator.py:455-482`) |
-| Specialization | SINGLE EXPERT | dense model, no experts (`analysis/orchestrator.py:484-546`) |
+| Loss Saturation | SKIPPED | no `--loss-curve` (`analysis/orchestrator.py:299-324`) |
+| Growth Factor | SKIPPED | no `--isoflop` (`analysis/orchestrator.py:326-354`) |
+| Effective Rank | SKIPPED | no `--weight-pairs-file` (`analysis/orchestrator.py:356-453`) |
+| Grad Weight Ratio | SKIPPED | no `--weight-pairs-file` (`analysis/orchestrator.py:455-488`) |
+| Dead Neurons | SKIPPED | no `--mlp-activations-file` (`analysis/orchestrator.py:504-578`) |
+| Load Balance | SINGLE EXPERT | dense model, one expert (`analysis/orchestrator.py:588-607`) |
+| Specialization | SINGLE EXPERT | dense model, no experts (`analysis/orchestrator.py:617-673`) |
 
 Composite score: **0.50** (neutral prior — every applicable signal scores 0.5,
-`analysis/scoring.py:41-49`). Measured coverage: **0%** (`analysis/scoring.py:133-199`,
-`reporting/human_report.py:168-178`). Decision-grade: **False** (coverage below 70%,
-`analysis/scoring.py:205-252`).
+`analysis/scoring.py:53,58-61`). Measured coverage: **0%** (`analysis/scoring.py:225-289`,
+`reporting/human_report.py:284-300`). Decision-grade: **False** (coverage below 70%,
+`analysis/scoring.py:304-370`).
 
 **This is where a stranger gets stuck.** The base run proves the tool works, but
 it produces no *measured* result. To get measured signals you must supply training
@@ -89,13 +90,13 @@ The seven core signals each need a corresponding data file:
 
 | Signal | Flag | Data file format |
 |--------|------|------------------|
-| Loss Saturation | `--loss-curve` | JSON list of `{tokens_trained, validation_loss}` (`cli.py:65-67`, `models/types.py:53-58`) |
-| Growth Factor | `--isoflop` | JSON list of isoFLOP points (`cli.py:69-71`) |
-| Effective Rank | `--weight-pairs-file` | `{"pairs": [{"gradient": [[...]], "weight": [[...]], "layer_name": "..."}]}` (`cli.py:77-81`, `models/loader.py:328-381`) |
-| Grad Weight Ratio | `--weight-pairs-file` | same file as effective_rank (`cli.py:77-81`) |
-| Dead Neurons | `--mlp-activations-file` | `{"layers": [{"activations": [[[...]]], "layer_name": "..."}]}` (`cli.py:83-87`, `models/loader.py:473-498`) |
-| Load Balance | `--activations` | expert activations JSON (MoE only) (`cli.py:73-75`) |
-| Specialization | `--expert-weights-file` | expert weights JSON (MoE only) (`cli.py:89-93`) |
+| Loss Saturation | `--loss-curve` | JSON list of `{tokens_trained, validation_loss}` (`cli.py:72-75`, `models/types.py:53-58`) |
+| Growth Factor | `--isoflop` | JSON list of isoFLOP points (`cli.py:76-79`) |
+| Effective Rank | `--weight-pairs-file` | `{"pairs": [{"gradient": [[...]], "weight": [[...]], "layer_name": "..."}]}` (`cli.py:84-89`, `models/loader.py:328-381`) |
+| Grad Weight Ratio | `--weight-pairs-file` | same file as effective_rank (`cli.py:84-89`) |
+| Dead Neurons | `--mlp-activations-file` | `{"layers": [{"activations": [[[...]]], "layer_name": "..."}]}` (`cli.py:90-95`, `models/loader.py:473-498`) |
+| Load Balance | `--activations` | expert activations JSON (MoE only) (`cli.py:80-83`) |
+| Specialization | `--expert-weights-file` | expert weights JSON (MoE only) (`cli.py:96-101`) |
 
 Weight pairs must be 2-D tensors (`models/loader.py:370-381`); a 3-D fused expert stack is
 rejected, not sliced. MLP activations must be 3-D (`models/loader.py:493-494`).
@@ -152,7 +153,7 @@ Then run:
 ```bash
 model-headroom \
   --model-name qwen3-0.6b \
-  --model-path /kaggle/input/models/qwen-lm/qwen-3/transformers/0.6b/1 \
+  --model-path <model-path> \
   --weight-pairs-file /tmp/quickstart-demo/weight_pairs.json \
   --mlp-activations-file /tmp/quickstart-demo/mlp_activations.json
 ```
@@ -172,30 +173,31 @@ Three signals are now computed; four remain skipped or single_expert:
 | Specialization | SINGLE EXPERT | dense model |
 
 Composite score: **0.65**. Measured score: **0.959** at **30% coverage**
-(`reporting/human_report.py:168-178`). Score range: **[0.288 .. 0.988]** — the unmeasured
-signals could push the true score anywhere in that band (`analysis/scoring.py:177-186`).
+(`reporting/human_report.py:297`). Score range: **[0.288 .. 0.988]** — the unmeasured
+signals could push the true score anywhere in that band (`analysis/scoring.py:225-289`).
 Decision-grade: **False** — 30% coverage is below the 70% threshold
-(`analysis/scoring.py:205-252`), and the computed signals lack full-matrix sampling and
-gradient provenance (`analysis/scoring.py:241-252`).
+(`analysis/scoring.py:304-370`), and the computed signals lack full-matrix sampling and
+gradient provenance (`analysis/scoring.py:304-356`).
 
 ## 4. How to read the result
 
 - **HEADROOM SCORE** (composite, `analysis/scoring.py:110-130`): weighted average over
-  applicable signals using fixed weights (`analysis/scoring.py:28-36`):
+  applicable signals using fixed weights (`analysis/scoring.py:29-37`):
   loss_saturation 0.20, growth_factor 0.20, effective_rank 0.15, grad_weight_ratio
-  0.15, dead_neurons/load_balance/specialization 0.10 each. Skipped and
-  single_expert signals score 0.5 (neutral, `analysis/scoring.py:41-49`); not_applicable
-  signals are excluded entirely (`analysis/scoring.py:123-124`).
-- **MEASURED SCORE** (`reporting/human_report.py:168-178`): score computed only over signals
+  0.15, dead_neurons/load_balance/specialization 0.10 each. Skipped (and the other
+  no-evidence statuses) score 0.5 neutral (`analysis/scoring.py:53,58-61`);
+  `single_expert` and `not_applicable` are **excluded from numerator and denominator**
+  (`analysis/scoring.py:56`, applied at :170/:205/:252) — they do not score 0.5.
+- **MEASURED SCORE** (`reporting/human_report.py:297`): score computed only over signals
   that were actually measured from data. If this differs from the composite, the
   composite is mixing in neutral priors for missing signals.
-- **SCORE RANGE** (`analysis/scoring.py:177-186`): lower bound = measured signals score 0
+- **SCORE RANGE** (`analysis/scoring.py:225-289`): lower bound = measured signals score 0
   for everything unmeasured; upper bound = measured signals score 1.0 for
   everything unmeasured. A wide range means the composite is not trustworthy.
-- **R-03 BOUND** (`reporting/human_report.py:79-126`): effective_rank is a tile score, not a
+- **R-03 BOUND** (`reporting/human_report.py:187-220`): effective_rank is a tile score, not a
   full-matrix score. Do not compare it to full-matrix effective_rank unless tile
-  coverage is above ~20% (`analysis/orchestrator.py:63-121`).
-- **Decision-grade** (`analysis/scoring.py:255-260`): requires ≥70% measured coverage, no
+  coverage is above ~20% (`analysis/orchestrator.py:67-133`).
+- **Decision-grade** (`analysis/scoring.py:304-370`): requires ≥70% measured coverage, no
   unverified/estimated computed signals, complete gradient provenance, and
   full-matrix sampling on gradient-derived signals.
 
@@ -208,8 +210,8 @@ gradient provenance (`analysis/scoring.py:241-252`).
 - Provenance-aware scoring separates measured from synthetic/fixture/estimated
   inputs (`docs/model-headroom/README.md:113`, `analysis/scoring.py:100-107`).
 - Decision-grade gate prevents acting on incomplete evidence
-  (`analysis/scoring.py:255-260`, exit code 2 with `--analysis-mode decision_grade`,
-  `cli.py:415-420`).
+  (`analysis/scoring.py:304-370`, exit code 2 with `--analysis-mode decision_grade`,
+  `cli.py:1047`).
 - Weights resolve through `src/model_headroom/device.py` — accelerator preferred (cuda, then xpu, then mps), CPU as fallback (NFR-01). Default `--device auto` uses the first available accelerator; `--device cpu` forces CPU.
   (`docs/model-headroom/README.md`).
 
@@ -219,10 +221,11 @@ gradient provenance (`analysis/scoring.py:241-252`).
   The base run with only `--model-path` yields all-skipped or single-expert
   signals and a neutral 0.50 score.
 - On dense models, R-06 (load_balance) and R-07 (specialization) are single_expert
-  and score 0.5 neutral — they cannot be meaningfully measured
-  (`analysis/orchestrator.py:455-546`, `analysis/scoring.py:44-45`).
+  and are excluded from the composite numerator and denominator — they cannot be
+  meaningfully measured and do not contribute a neutral 0.5
+  (`analysis/orchestrator.py:588-673`, `analysis/scoring.py:56`, applied at :170/:205/:252).
 - R-08/R-09 gradient diagnostics require `--gradient-diagnostics` and weight pairs;
-  they never affect the composite score (`analysis/orchestrator.py:548-615`,
+  they never affect the composite score (`analysis/orchestrator.py:680-749`,
   `docs/model-headroom/README.md:92-95`).
 - The composite score mixes neutral priors for missing signals; use the measured
   score and score range to judge reliability.
@@ -238,10 +241,9 @@ The entry point is not installed or not on PATH. Fix: run `pip install -e
 `which model-headroom` resolves.
 
 **2. `Error: --model-path does not exist` or `is not a directory`**
-The path is wrong or points at a file. Fix: point at the model directory that
-contains `config.json` (e.g.
-`/kaggle/input/models/qwen-lm/qwen-3/transformers/0.6b-base`). Validation is at
-`cli.py:239-247`; format detection at `models/loader.py:59-74`.
+The path is wrong or points at a file. Fix: point at the local model directory
+that contains `config.json` — the same `<model-path>` you substituted in §2.
+Validation is at `cli.py:703-717`; format detection at `models/loader.py:59-74`.
 
 **3. Data file rejected (weight pairs not 2-D, activations not 3-D, malformed JSON)**
 Weight pairs must be 2-D tensors (`models/loader.py:370-381`); MLP activations must be
@@ -276,5 +278,5 @@ File:line references cited throughout are from:
 
 ---
 
-See also: `docs/model-headroom/README.md` (full CLI flag reference, 31 flags,
+See also: `docs/model-headroom/README.md` (full CLI flag reference, 35 flags,
 `cli.py:parse_args`).

@@ -20,9 +20,9 @@ A logit lens that reads Sia before it becomes Hu is a 1-to-1 conceptual match:
 
 | Egyptian concept | sia-hu role | Package | What it does |
 |------------------|-------------|---------|--------------|
-| Sia — hidden perception | AUTHORITY | `model_headroom/` | Scores training headroom; reads weights = hidden form |
-| Hu — uttered word | CARRIER | `capture-proxy/` | Emits sidecar capture artifacts = uttered output / token generation |
-| The bridge between | CLI | `sia` | Unified `sia <subcommand>` dispatches to both CLIs |
+| Sia — hidden perception | AUTHORITY | `model_headroom/` (source: `src/model_headroom/`) | Scores training headroom; reads weights = hidden form |
+| Hu — uttered word | CARRIER | `capture-proxy/` (source: `src/capture_proxy/`) | Emits sidecar capture artifacts = uttered output / token generation |
+| The bridge between | CLI | `sia` (source: `src/sia/`) | Unified `sia <subcommand>` dispatches to both CLIs |
 
 **Contract (never inverted):**
 - Authority scores (`model_headroom`); carrier never scores (`capture-proxy`).
@@ -38,12 +38,13 @@ A logit lens that reads Sia before it becomes Hu is a 1-to-1 conceptual match:
 sia-hu/
   README.md                 → project overview
   PROJECT-ROADMAP.md        → unified `sia` CLI plan, phases 1-5
-  pyproject.toml            → single project, sia-hu 0.7.04
+  pyproject.toml            → single project, sia-hu 0.7.05
   sia doctor                → read-only workspace preflight (no commit/push)
   sia publish               → push current branch, verify remote ref, never auto-commit
-  src/capture_proxy/        → carrier package (tests live at capture-proxy/tests/)
+  src/capture_proxy/        → carrier package (carrier tests live in root tests/)
   src/model_headroom/       → scoring authority package (tests live at model_headroom/tests/)
-  capture-proxy/            → carrier kept artifacts: tests/, config/, docs/tickets/
+  config/                   → canonical carrier config (capture-proxy.toml)
+  tests/                    → carrier + shared test suite (restored from the nested checkout)
   model_headroom/           → authority tests only (docs/gate/roadmap moved to docs/model-headroom/)
   docs/                     → this unified documentation tree (created by this doc)
 ```

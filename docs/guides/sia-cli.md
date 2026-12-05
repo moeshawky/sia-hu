@@ -19,6 +19,11 @@ implemented in `src/sia/`:
 - `sia publish` → `sia.publish:main` → push current branch, verify remote ref,
   never auto-commits
 
+Top-level flag: `sia --version` (alias `sia -V`) prints the resolved `sia-hu`
+version and exits; it is a flag on `sia` itself, not a subcommand
+(`src/sia/cli.py:102-103`). `sia doctor` exits `0` when clean and `1` when it
+finds errors (`src/sia/doctor.py:240`); there is no exit code `2`.
+
 Each `main()` returns an `int` and only calls `sys.exit()` inside its
 `if __name__ == "__main__"` guard — safe to import and call directly from the
 dispatcher. Exit codes propagate.
@@ -61,6 +66,10 @@ scripts. `sia doctor`/`sia publish` are `sia`-owned only.
 ## Usage
 
 ```bash
+# Print the resolved version (top-level flag)
+sia --version
+sia -V
+
 # List subcommands (now six)
 sia --help
 

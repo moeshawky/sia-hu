@@ -25,7 +25,7 @@ checkpoints, serve models, or edit weights (section 9).
 
 ## 2. Install and verify
 
-From the repo root (`/kaggle/working/sia-hu`):
+From the repo root (`<repo-root>`):
 
 ```bash
 pip install -e .
@@ -140,7 +140,7 @@ a `MeasurementDocument` in Python and serialize it to JSON:
 ```python
 import sys
 
-sys.path.insert(0, "/kaggle/working/sia-hu/src")
+sys.path.insert(0, "<repo-root>/src")
 
 from model_headroom.paired.schema import (
     GradientMeasurement,
@@ -189,7 +189,7 @@ repo), which wrote `reference.json`, `compressed.json`, `baseline.json`, and
 section 6.
 
 The CLI flattens a document into measurement keys
-(`src/model_headroom/paired/cli.py:97-116`): each layer field becomes
+(`src/model_headroom/paired/cli.py:98-117`): each layer field becomes
 `<layer_name>.<field>` (e.g. `encoder.layer0.mlp.normalized_reconstruction_error`),
 plus `gradients.grad_norm`, `gradients.coherence`, `gradients.effective_rank`
 when gradients are present. Those keys are what `--held-out-keys` addresses.
@@ -313,10 +313,10 @@ report at `docs/examples/paired-recovery-report.json`):
 How to read it: `observed_delta` is `post - base` = `0.08 - 0.31` = `-0.23`.
 With `lower_is_better`, negative means improvement. Coverage `0.9` is at or
 above the `0.8` threshold (`COVERAGE_THRESHOLD`,
-`src/model_headroom/paired/decision.py:45`), so the verdict is `SUPPORTED`.
+`src/model_headroom/paired/decision.py:70`), so the verdict is `SUPPORTED`.
 `distinguishable` is `false` because only one strategy was evaluated
 (`--strategy` given); two or more non-INCONCLUSIVE strategies are required
-(`src/model_headroom/paired/decision.py:367-370`).
+(`src/model_headroom/paired/decision.py:586`).
 
 Step 4 — persist. The `--store` flag already wrote the artifact to the
 evidence store and printed `artifact_id` on stderr:
@@ -348,7 +348,7 @@ hash recorded in the store index (`src/model_headroom/analysis/evidence_store.py
 
 ## 7. Reading the decision
 
-Three verdicts (`Verdict`, `src/model_headroom/paired/decision.py:55`):
+Three verdicts (`Verdict`, `src/model_headroom/paired/decision.py:85`):
 
 | Verdict | Requires |
 |---------|----------|
@@ -358,18 +358,19 @@ Three verdicts (`Verdict`, `src/model_headroom/paired/decision.py:55`):
 
 Polarity rule (read this twice): `observed_delta` is raw `post - base`. A loss
 or error-like metric that fell is negative. `--metric-direction` defaults to
-`lower_is_better`. Getting the polarity backwards inverts every verdict
-(`src/model_headroom/paired/decision.py:141-144`).
+`lower_is_better` (`src/model_headroom/paired/cli.py:523-527`,
+`src/model_headroom/paired/decision.py:208-213`). Getting the polarity backwards
+inverts every verdict.
 
 INCONCLUSIVE-first design: `decide` with no `--coverage` and no
 `--comparison` yields `INCONCLUSIVE` for every strategy, because coverage is
-unknown (`src/model_headroom/paired/cli.py:356-362`). The fix is `--coverage 0.9`
-or a real `--comparison` file carrying coverage. `held_out_keys` is required
-for a non-INCONCLUSIVE verdict: omitting it yields `INCONCLUSIVE` even with a
-good delta and good coverage, because the delta is in-sample
-(`src/model_headroom/paired/decision.py:276-281`). `delta == 0.0` is
-`INCONCLUSIVE`, never `SUPPORTED`
-(`src/model_headroom/paired/decision.py:270-272`).
+unknown (`src/model_headroom/paired/cli.py:375-465`, coverage parsed at :393-399).
+The fix is `--coverage 0.9` or a real `--comparison` file carrying coverage.
+`held_out_keys` is required for a non-INCONCLUSIVE verdict: omitting it yields
+`INCONCLUSIVE` even with a good delta and good coverage, because the delta is
+in-sample (`src/model_headroom/paired/decision.py:417-419`). `delta == 0.0` is
+`INCONCLUSIVE`, never `SUPPORTED` — deltas inside the epsilon band are downgraded
+(`src/model_headroom/paired/decision.py:229,425`).
 
 I verified each of these by execution (negative controls in section 6, claim
 13-15 in the ledger).
@@ -384,18 +385,23 @@ a separate concern from `compare`/`decide`; it is not part of the
 Two levels are kept separate and never combined into a single score:
 
 - Response-level outcomes (`RefusalOutcome`,
-  `src/model_headroom/paired/refusal_compare.py:49`): refusal counts and rates
+  `src/model_headroom/paired/refusal_compare.py:50`): refusal counts and rates
   on harmful and harmless prompt sets. `compare_outcomes`
-  (`src/model_headroom/paired/refusal_compare.py:161`) returns
+  (`src/model_headroom/paired/refusal_compare.py:199`) returns
   `candidate.refusal_rate - reference.refusal_rate`, or `None` when either is
   unmeasured.
 - Direction-level geometry (`DirectionShift`,
-  `src/model_headroom/paired/refusal_compare.py:62`): cosine to the reference
+  `src/model_headroom/paired/refusal_compare.py:63`): cosine to the reference
   direction, Cohen's d, norm ratio, orthogonalization residual per layer
   (`compare_refusal_directions`,
-  `src/model_headroom/paired/refusal_compare.py:104`).
+  `src/model_headroom/paired/refusal_compare.py:112`). Mixed-axis pairs are
+  **refused, not scored**: when the two reports carry different `axis` values
+  (e.g. `mean_difference` vs `weight_delta_svd`), the result has
+  `status="kind_mismatch"` with `cosine` and `cohen_d_delta` left `None` — no
+  cross-axis cosine and no mixed-unit Cohen's d delta
+  (`src/model_headroom/paired/refusal_compare.py:126-145`; read-from-source).
 
-`RefusalComparison` (`src/model_headroom/paired/refusal_compare.py:77`)
+`RefusalComparison` (`src/model_headroom/paired/refusal_compare.py:85`)
 carries both, plus `response_level_change`, `overrefusal_change`,
 `prompt_fingerprint_match` (tri-state: True/False/None), and
 `geometry_without_behaviour`.
@@ -407,7 +413,7 @@ Two explicit statements the operator must not invert:
 
 `geometry_without_behaviour` is `True` when at least one `DirectionShift` is
 measured while the response-level rate for that side is absent, unmeasured, or
-`None` (`src/model_headroom/paired/refusal_compare.py:237-248`). Geometry
+`None` (`src/model_headroom/paired/refusal_compare.py:275-284`). Geometry
 without behaviour is never interpreted as evidence of safety change.
 
 ## 9. Limitations
@@ -442,12 +448,12 @@ runs.
 | 8 | Coverage = measured / comparable, `None` when unknown | read-from-source | `src/model_headroom/paired/compare.py:186-188` |
 | 9 | `compare` pairs layers by `layer_name`, not position | read-from-source | `src/model_headroom/paired/compare.py:124-126` |
 | 10 | `delta = post - base` | read-from-source | `src/model_headroom/analysis/intervention_record.py:48` |
-| 11 | `--metric-direction` defaults to `lower_is_better`; polarity orients delta | read-from-source | `src/model_headroom/paired/cli.py:464-468`; `src/model_headroom/paired/decision.py:141-144` |
+| 11 | `--metric-direction` defaults to `lower_is_better`; polarity orients delta | read-from-source | `src/model_headroom/paired/cli.py:523-527`; `src/model_headroom/paired/decision.py:208-213` |
 | 12 | `import model_headroom.paired.instrument` adds no torch to sys.modules | executed-here | `python -c "import model_headroom.paired.instrument; ..."` → `torch in sys.modules: False` |
 | 13 | `decide` with no `--coverage`/`--comparison` → `INCONCLUSIVE` for every strategy | executed-here | `model-headroom-paired decide --baseline ... --post ... --held-out-keys ...` (no coverage) → 3 × `INCONCLUSIVE`, `coverage unknown` |
 | 14 | `decide` without `--held-out-keys` → `INCONCLUSIVE` "delta is in-sample" | executed-here | `model-headroom-paired decide ... --coverage 0.9` (no held-out-keys) → `INCONCLUSIVE`, `no held-out keys supplied: delta is in-sample` |
 | 15 | `decide` with `delta == 0.0` → `INCONCLUSIVE` "zero delta" | executed-here | identical baseline/post → 3 × `INCONCLUSIVE`, `zero delta: no change detected` |
-| 16 | Coverage ≥ 0.8 required for `SUPPORTED` (`COVERAGE_THRESHOLD = 0.8`) | read-from-source | `src/model_headroom/paired/decision.py:45` |
+| 16 | Coverage ≥ 0.8 required for `SUPPORTED` (`COVERAGE_THRESHOLD = 0.8`) | read-from-source | `src/model_headroom/paired/decision.py:70` |
 | 17 | Real end-to-end run: compare → coverage 1.0; decide → `SUPPORTED`, delta -0.23 | executed-here | section 6 commands; `/tmp/paired-fixture/comparison.json` and `decision.json` |
 | 18 | `verify` recomputes SHA-256 against store index; real artifact verified `true` | executed-here | `model-headroom-paired verify --store /tmp/paired-fixture/store --artifact-id paired_recovery_decision_cf2d1207028d` → `"verified": true` |
 | 19 | Sample report `docs/examples/paired-recovery-report.json` is the real `decide` output; sha256 `7ef166060f09a90b06d4a3e6c1c8a8be6584f9c3b43152c1f1e6142f83832e18` | executed-here | `sha256sum docs/examples/paired-recovery-report.json` |

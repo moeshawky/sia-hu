@@ -2,7 +2,7 @@
 
 **Capability:** refusal-direction extraction and runtime residual ablation (`model-headroom-refusal`).
 
-**Status:** fringe. Not part of the core headroom verify chain (`src/model_headroom/refusal/__init__.py:7-9`). No new dependency: `safetensors` is already declared in `pyproject.toml` `[project.optional-dependencies] headroom` (`pyproject.toml:42`). The refusal tests DO run inside the root pytest suite because `pyproject.toml` `testpaths` includes `model_headroom/tests` (`pyproject.toml:97`) — a pre-existing convention, NOT a promotion into the core verify chain.
+**Status:** fringe. Not part of the core headroom verify chain (`src/model_headroom/refusal/__init__.py:7-9`). No new dependency: `safetensors` is already declared in `pyproject.toml` `[project.optional-dependencies] headroom` (`pyproject.toml:42`). The refusal tests DO run inside the root pytest suite because `pyproject.toml` `testpaths` includes `model_headroom/tests` (`pyproject.toml:109`) — a pre-existing convention, NOT a promotion into the core verify chain.
 
 ## Validation tiers used in this document
 
@@ -31,7 +31,8 @@ The 2026-11-12 measurement above holds for the repo's default environment. On **
 ## 1. What this is / what it is NOT
 
 **What it is:**
-- A refusal direction `r` is the normalised difference of means between harmful and harmless residual-stream activation sets at one layer (`extract.py:267-278`, `extract.py:70-77`). [TIER A]
+- A refusal direction `r` is the normalised difference of means between harmful and harmless residual-stream activation sets at one layer (`extract.py:282-400`). The means accumulate in float64 and the **shipped** direction is normalised from that float64 difference before its final cast to float32 (`extract.py:70-77`, `:235-236`, `:379`). [TIER A]
+- Massive-activation masking is identified on **raw rows before winsorization**, so clamping cannot compress the outlier norms the mask reads (`extract.py:156-177`). Incomplete/error paths report one layer's prompt counts, not a cross-layer sum — summing would double-count prompts per side (`extract.py:326-341`). [TIER A]
 - Runtime ablation applies `residual - strength * component * direction` per forward through `extract.project_out` (`extract.py:130-143`). [TIER A]
 - Weights stay unmodified; nothing is written to the checkpoint. The effect exists only while the hook is installed. [TIER C — contract principle; the hook is installed in-process and removed with `handle.remove()` (`runtime.py:63-66`); not measured on a live model]
 - Selective: you choose which modules to hook via target suffixes. `DEFAULT_TARGET_SUFFIXES = ("o_proj","out_proj","down_proj","shared_expert")` (`runtime.py:21-26`); `EXTENDED_TARGET_SUFFIXES` adds `"experts"` and `"linear_attn"` (`runtime.py:27-31`). The runtime module IS present in this repo: `src/model_headroom/refusal/runtime.py` (`runtime.py:1-257`), and its public functions plus `set_strength` are exercised by `model_headroom/tests/test_refusal_runtime.py` (28 passed). [TIER A]
@@ -63,9 +64,9 @@ model-headroom-refusal \
 
 `--model-path` is a Hugging Face model directory or hub id (`cli.py:75-77`); `--harmful-prompts`/`--harmless-prompts` accept `.txt`, `.json`, or `.jsonl` (`cli.py:78-85`). Live capture hooks the discovered decoder-layer stack and reads last-token residuals (`activations.py:174 capture_last_token_residuals`, `activations.py:123 discover_residual_layers`). `transformers` is not a declared dependency and is imported lazily (`activations.py:10-11`, `activations.py:193-196`). [TIER A for the CLI and capture functions]
 
-**Instruct/chat models — pass `--chat-template`:** `capture_last_token_residuals` tokenizes prompts raw and does NOT auto-apply the tokenizer chat template, so on an instruct checkpoint the last-token residual reflects raw text, not the refusal decision. `--chat-template` wraps each prompt via `apply_chat_template(..., add_generation_prompt=True)` before capture (off by default; rejected with `--sglang-url`, which sends raw text — pre-template those prompt files instead). [TIER A — flag `cli.py:187-194`; wraps in `_load_live` and `_capture_domain_live`]
+**Instruct/chat models — pass `--chat-template`:** `capture_last_token_residuals` tokenizes prompts raw and does NOT auto-apply the tokenizer chat template, so on an instruct checkpoint the last-token residual reflects raw text, not the refusal decision. `--chat-template` wraps each prompt via `apply_chat_template(..., add_generation_prompt=True)` before capture (off by default; rejected with `--sglang-url`, which sends raw text — pre-template those prompt files instead). [TIER A — flag `cli.py:195-202`; wraps in `_load_live` and `_capture_domain_live`]
 
-Domain-contrast variant: supply `--domain-prompts` and `--out-of-domain-prompts` (prompt files in `.txt`, `.json`, or `.jsonl` format, `cli.py:203-209`) together with `--sglang-url` for the SGLang route (`_capture_domain_sglang`, `cli.py:550`) or without it for the live in-process route (`_capture_domain_live`, `cli.py:630`). The CLI computes `domain_direction = mean(in_domain) - mean(out_of_domain)` at the resolved layer (`_compute_domain_direction`, `cli.py:723`) and passes it to `write_refusal_artifact`. [TIER A — flags present in `cli.py:195-209`, logic in `cli.py:550-750`; end-to-end live execution now performed on T4 2026-11-19 (see "Live execution update" in the header)]
+Domain-contrast variant: supply `--domain-prompts` and `--out-of-domain-prompts` (prompt files in `.txt`, `.json`, or `.jsonl` format, `cli.py:221-227`) together with `--sglang-url` for the SGLang route (`_capture_domain_sglang`, `cli.py:559`) or without it for the live in-process route (`_capture_domain_live`, `cli.py:650`). The CLI computes `domain_direction = mean(in_domain) - mean(out_of_domain)` at the resolved layer (`_compute_domain_direction`, `cli.py:743`) and passes it to `write_refusal_artifact`. [TIER A — flags present in `cli.py:212-227`, logic in `cli.py:520-750`; end-to-end live execution now performed on T4 2026-11-19 (see "Live execution update" in the header)]
 
 ### Path (b): SGLang over HTTP with `--enable-return-hidden-states`
 
@@ -87,7 +88,7 @@ The hidden-states switch maps to `features.enable_return_hidden_states` (`forwar
 
 Only the final pre-lm_head layer is available through this route (`activations.py:397-400`). [TIER A]
 
-Domain-contrast variant: `--domain-prompts` + `--out-of-domain-prompts` with `--sglang-url` routes to `_capture_domain_sglang` (`cli.py:550`), which calls `capture_residuals_sglang` per prompt set and computes the domain direction at the resolved layer (`_compute_domain_direction`, `cli.py:723`). [TIER A for the CLI wiring; tier B/C for server behaviour]
+Domain-contrast variant: `--domain-prompts` + `--out-of-domain-prompts` with `--sglang-url` routes to `_capture_domain_sglang` (`cli.py:559`), which calls `capture_residuals_sglang` per prompt set and computes the domain direction at the resolved layer (`_compute_domain_direction`, `cli.py:743`). [TIER A for the CLI wiring; tier B/C for server behaviour]
 
 ### Path (c): offline pre-captured activation JSON
 
@@ -99,9 +100,9 @@ model-headroom-refusal \
   --output-file report.json
 ```
 
-JSON format: `{"layers": [{"layer_name": "...", "activations": [[...]]}]}` (`cli.py:67-69`). Loaded via `load_residual_batches_from_json` (`activations.py:33-76`). [TIER A]
+JSON format: `{"layers": [{"layer_name": "...", "activations": [[...]]}]}` (`cli.py:65-72`). Loaded via `load_residual_batches_from_json` (`activations.py:33-76`). [TIER A]
 
-Domain-contrast variant: supply `--domain-activations` and `--out-of-domain-activations` (same format as `--harmful-activations`, `cli.py:195-201`) and the CLI computes `domain_direction` at the resolved layer (`cli.py:657-662` → `_load_domain_offline`). The artifact API accepts `domain_direction` (`artifact.py:26`). [TIER A]
+Domain-contrast variant: supply `--domain-activations` and `--out-of-domain-activations` (same format as `--harmful-activations`, `cli.py:212-218`) and the CLI computes `domain_direction` at the resolved layer (`refusal/cli.py:533`, `_load_domain_offline`). The artifact API accepts `domain_direction` (`artifact.py:26`). [TIER A]
 
 ### Path (d): weight-delta recovery from an abliterated checkpoint
 
@@ -112,11 +113,13 @@ model-headroom-refusal \
   --output-file report.json
 ```
 
-`deltas.json`: `{"deltas": [[...]]}` — W - W' deltas from an already-abliterated checkpoint (`cli.py:98-101`). The direction is recovered as the top left singular vector of the horizontally-stacked deltas (`recover.py:34-48`, `recover.py:98-151`). No activations and no forward pass are required (`recover.py:1-14`). [TIER A]
+`deltas.json`: `{"deltas": [[...]]}` — W - W' deltas from an already-abliterated checkpoint (`cli.py:99-101`). The direction is recovered as the top left singular vector of the horizontally-stacked deltas (`recover.py:37-60`, `:132-197`). No activations and no forward pass are required (`recover.py:1-14`). [TIER A]
+
+Entries may be named: `{"deltas": [{"name": "...", "delta": [[...]]}]}` (`recover.py:217-255`). Any name matching `embed` or `lm_head` (case-insensitive) is refused with status `error`: recovery is residual-space-only, and a tied lm_head/embed delta passes the 2-D shape gate when `vocab_size == hidden_size` (`recover.py:34`, `:77-98`). `--force` overrides that gate; unnamed deltas are unaffected (`cli.py:106-109`, `:880-885`). [TIER A]
 
 On this path `capture_point = "weight_delta"` and `source = "weight_delta_recovery"` (`artifact.py:57-61`). [TIER A]
 
-Domain-contrast variant: not meaningful here — the weight-delta path has no in-domain/out-of-domain residual sets; `domain_direction` is omitted unless you supply one externally. The CLI REJECTS `--weight-deltas` combined with any domain contrast flag (`--domain-activations`/`--out-of-domain-activations`/`--domain-prompts`/`--out-of-domain-prompts`) with exit 1 and the message "weight-deltas cannot carry a domain contrast" (`cli.py:708-716`). [TIER A — verified by probe]
+Domain-contrast variant: not meaningful here — the weight-delta path has no in-domain/out-of-domain residual sets; `domain_direction` is omitted unless you supply one externally. The CLI REJECTS `--weight-deltas` combined with any domain contrast flag (`--domain-activations`/`--out-of-domain-activations`/`--domain-prompts`/`--out-of-domain-prompts`) with exit 1 and the message "weight-deltas cannot carry a domain contrast" (`cli.py:807-811`). [TIER A — verified by probe]
 
 ### Serializing the artifact (all paths)
 
@@ -189,9 +192,20 @@ The artifact always contains tensor `refusal_direction` (float32, shape `(hidden
 
 [`artifact.py:49-90`] [TIER A]
 
-### Disagreement with the JSON report
+### Axis-aware presentation and agreement with the JSON report
 
-`generate_refusal_json` hard-codes `capture_point: "last_token_residual"` and `source: "base_model_activation_difference"` for **every** axis (`report.py:133-134`). On the weight-delta recovery path the artifact says `capture_point: "weight_delta"` and `source: "weight_delta_recovery"` (`artifact.py:57-61`). So the JSON report and the safetensors artifact **disagree** on `capture_point`/`source` for weight-delta recovery — the artifact is authoritative for its own origin; do not reconcile them by editing the artifact. [TIER A — read from `artifact.py` and `report.py`, both in repo]
+`generate_refusal_json` derives `capture_point` and `source` from the axis:
+`weight_delta`/`weight_delta_recovery` for `weight_delta_svd`, otherwise
+`last_token_residual`/`base_model_activation_difference` (`report.py:154-163`).
+The safetensors artifact derives the same fields the same way (`artifact.py:57-61`),
+so the JSON report and the artifact **agree** — there is no cross-format
+disagreement to reconcile. [TIER A — read from `artifact.py` and `report.py`, both in repo]
+
+On `weight_delta_svd`, `cohen_d` means **SVD dominance** (the rank-1 energy
+fraction, 0..1), not a prompt-set effect size. The human report relabels it
+`cohen d (svd dominance)`, swaps the layer-sweep header, and swaps the limitations
+text (`report.py:72-77`, `:80-84`, `:106-109`); the artifact marks the field with
+`cohen_d_kind: "svd_dominance"` (`artifact.py:74-76`). [TIER A]
 
 ## 4. Runtime use
 
@@ -402,8 +416,11 @@ This appendix is the complete mapping of every claim in this document to its tie
 | § | Claim | Tier | Evidence |
 |---|-------|------|----------|
 | Header | `import vllm` / `import sglang` raise ModuleNotFoundError | A | measured, 2026-11-12 |
-| Header | refusal tests run in root pytest suite via testpaths | A | `pyproject.toml:97` |
-| §1 | refusal direction = normalised difference of means | A | `extract.py:267-278`, `extract.py:70-77` |
+| Header | refusal tests run in root pytest suite via testpaths | A | `pyproject.toml:109` |
+| §1 | refusal direction = normalised difference of means | A | `extract.py:282-400`, `extract.py:70-77` |
+| §1 | shipped direction normalised from float64-accumulated difference | A | `extract.py:70-77`, `:235-236`, `:379` |
+| §1 | massive-activation mask on raw rows before winsorization | A | `extract.py:156-177` |
+| §1 | error/incomplete paths report one layer's counts, not a cross-layer sum | A | `extract.py:326-341` |
 | §1 | runtime ablation via `extract.project_out` | A | `extract.py:130-143` |
 | §1 | weights unmodified; hook installed/removed | C | `runtime.py:63-66`; not live-measured |
 | §1 | `DEFAULT_TARGET_SUFFIXES` / `EXTENDED_TARGET_SUFFIXES` | A | `runtime.py:21-31`; `test_refusal_runtime.py` 28 passed |
@@ -413,25 +430,27 @@ This appendix is the complete mapping of every claim in this document to its tie
 | §1 | not a domain gate | C | roadmap only |
 | §2 (a) | `--model-path`, `--harmful-prompts`, `--harmless-prompts` | A | `cli.py:75-85` |
 | §2 (a) | `transformers` lazy import | A | `activations.py:10-11`, `activations.py:193-196` |
-| §2 (a) | `--domain-prompts`/`--out-of-domain-prompts` present | A | `cli.py:203-209` |
-| §2 (a) | domain contrast wiring (sglang + live) | A | `cli.py:550`, `cli.py:723` |
+| §2 (a) | `--domain-prompts`/`--out-of-domain-prompts` present | A | `cli.py:221-227` |
+| §2 (a) | domain contrast wiring (sglang + live) | A | `cli.py:559`, `cli.py:650`, `cli.py:743` |
 | §2 (b) | `--sglang-url` over HTTP | A | `cli.py:87-91`, `cli.py:718-759` |
 | §2 (b) | `--enable-return-hidden-states` required | A | `activations.py:275-277` |
 | §2 (b) | hidden-states → `features.enable_return_hidden_states` | B | `forward_batch_info.py:329`, SGLang v0.5.23 |
 | §2 (b) | final pre-lm_head layer only | A | `activations.py:397-400` |
-| §2 (b) | domain contrast via `_capture_domain_sglang` | A | `cli.py:550`, `cli.py:723` |
-| §2 (c) | `--harmful-activations`/`--harmless-activations` JSON | A | `cli.py:67-69`, `activations.py:33-76` |
-| §2 (c) | `--domain-activations`/`--out-of-domain-activations` | A | `cli.py:195-201` |
-| §2 (d) | `--weight-deltas` recovery, no forward pass | A | `cli.py:98-101`, `recover.py:1-14`, `recover.py:34-48` |
+| §2 (b) | domain contrast via `_capture_domain_sglang` | A | `cli.py:559`, `cli.py:743` |
+| §2 (c) | `--harmful-activations`/`--harmless-activations` JSON | A | `cli.py:65-72`, `activations.py:33-76` |
+| §2 (c) | `--domain-activations`/`--out-of-domain-activations` | A | `cli.py:212-218` |
+| §2 (d) | `--weight-deltas` recovery, no forward pass | A | `cli.py:99-101`, `recover.py:1-14`, `recover.py:37-60` |
+| §2 (d) | named embed/lm_head deltas refused; `--force` overrides | A | `recover.py:34`, `recover.py:77-98`; `cli.py:106-109`, `cli.py:880-885` |
 | §2 (d) | `capture_point`/`source` for weight-delta | A | `artifact.py:57-61` |
-| §2 (d) | CLI rejects domain flags with `--weight-deltas` (rc 1) | A | `cli.py:708-716`; verified by probe |
+| §2 (d) | CLI rejects domain flags with `--weight-deltas` (rc 1) | A | `cli.py:807-811`; verified by probe |
 | §2 | `--output-format {text,json,safetensors,both}` | A | `cli.py:185-189` |
 | §2 | `--output-file` required for safetensors/both | A | `cli.py:819-827`; verified by probe |
 | §2 | `both` writes artifact + `<file>.json` sidecar | A | `cli.py:862-872`; verified by probe |
 | §2 | `write_refusal_artifact` Python API | A | `artifact.py:21-98` |
 | §3 | artifact tensor schema | A | `artifact.py:13-14, 86-88` |
 | §3 | metadata table derivations | A | `artifact.py:49-90` |
-| §3 | JSON/artifact `capture_point`/`source` disagreement | A | `report.py:133-134`, `artifact.py:57-61` |
+| §3 | JSON/artifact `capture_point`/`source` agreement (axis-derived) | A | `report.py:154-163`, `artifact.py:57-61` |
+| §3 | axis-aware cohen_d presentation (SVD dominance on weight-delta) | A | `report.py:72-77`, `:80-84`, `:106-109`; `artifact.py:74-76` |
 | §4 | `runtime.py` present; five public functions | A | `runtime.py:1-257`; `test_refusal_runtime.py` 28 passed |
 | §4 | `load_artifact` validation | A | `runtime.py:69-116` |
 | §4 | `resolve_lambda` reads env at call time | A | `runtime.py:119-136` |

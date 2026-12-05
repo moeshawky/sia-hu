@@ -53,7 +53,7 @@ Both are **tracked packages inside this single repo** — not submodules, not gi
 | `sia model-headroom` | `model-headroom` | Authority — scores Sia |
 | `sia model-headroom-refusal` | `model-headroom-refusal` | Refusal analysis |
 | `sia model-headroom-paired` | `model-headroom-paired` | Paired-model recovery diagnostics |
-| `sia doctor` | `sia.doctor:main` | Read-only workspace preflight; exit 0/1/2 |
+| `sia doctor` | `sia.doctor:main` | Read-only workspace preflight; exit 0/1 |
 | `sia publish` | `sia.publish:main` | Push current branch, verify remote ref, never auto-commit |
 
 Each `main()` returns an `int` and only calls `sys.exit()` inside its
@@ -73,8 +73,8 @@ New `model-headroom` flags in this release (full history: `docs/model-headroom/P
 |------|--------|--------------|
 | `--capabilities` | **Landed** (`e70fd42`) | Prints the acquisition-capability registry as a table and exits; no model required. Statuses are evidence-assigned — a `VERIFIED` record carries an executed-proof pointer (`capabilities.py:176`). |
 | `--capabilities-json` | **Landed** (`e70fd42`) | Same registry as JSON (schema version 1); takes precedence over `--capabilities` when both are given (`cli.py:242-254`). |
-| `--profile {static,activity,optimization,paired,historical}` | **Landing in this release** (WS-C, golden-locked at `f9c2325`) | Measurement-profile view: which signals and which evidence classes count (`docs/model-headroom/measurement-ontology.md` § 7). Omitting the flag reproduces the legacy composite byte-identically — the golden suite fails the release if it doesn't. |
-| `--intervention-record PATH` | **Landing in this release** (WS-C) | Path to an `InterventionRecord` JSON, consumed by `--profile paired`; other profiles declare it unconsumed. Load failure: 4-line error, exit 1. |
+| `--profile {static,activity,optimization,paired,historical}` | **Landed** (WS-C, golden-locked at `f9c2325`) | Measurement-profile view: which signals and which evidence classes count (`docs/model-headroom/measurement-ontology.md` § 7). Omitting the flag reproduces the legacy composite byte-identically — the golden suite fails the release if it doesn't. |
+| `--intervention-record PATH` | **Landed** (WS-C) | Path to an `InterventionRecord` JSON, consumed by `--profile paired`; other profiles declare it unconsumed. Load failure: 4-line error, exit 1. |
 
 Exit codes unchanged: `0` success, `1` error, `2` decision-grade not met. The `sia model-headroom`
 dispatch forwards all flags and needed no change.
@@ -105,7 +105,8 @@ sia-hu/
   PROJECT-ROADMAP.md   → unified `sia` CLI plan (phases 1-4 complete; phase 5 authorized)
   pyproject.toml       → single project (sia-hu); one lockfile
   src/                 → source packages (capture_proxy, model_headroom, sia)
-  capture-proxy/       → carrier tests, config, scripts (docs moved to docs/)
+  config/              → canonical carrier config (capture-proxy.toml)
+  tests/               → carrier test suite (restored from the nested checkout)
   model_headroom/      → authority tests (docs moved to docs/)
   docs/                → unified documentation tree
   tools/               → repo tools

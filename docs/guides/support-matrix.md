@@ -213,3 +213,24 @@ Measured 2026-11-15 by contract audit:
 | `EvidenceStore.software_version = "0.3.0"` | package is **0.4.0** | `src/model_headroom/analysis/evidence_store.py` |
 | `--decision-grade` flag | does not exist; it is `--analysis-mode {diagnostic,decision_grade}` | operator task framing; `src/model_headroom/cli.py` |
 | `grad_weight_ratio` as a carrier sidecar key | the carrier's `SIGNAL_KEYS` has **6** names and does NOT include it; the authority scores **7** | `src/capture_proxy/names.py` vs `src/model_headroom/analysis/scoring.py` |
+
+---
+
+## 10. Addendum — measured 2026-12-05 (post-0.7.04 wave)
+
+Sections 0-9 are the 2026-11-15 record and remain as measured on that date. This
+addendum records what has landed since; it does not rewrite the dated columns above.
+No new pytest/mypy/build was executed to produce this addendum — every row names
+the command or file:line that verifies it.
+
+| Item | Status | Evidence / limitation |
+|------|--------|------------------------|
+| Acquisition capability registry + measurement profiles | LANDED | `model-headroom --capabilities` / `--capabilities-json` (`src/model_headroom/cli.py:242-254`), `--profile {static,activity,optimization,paired,historical}` (`:256-261`) and `--intervention-record` (`:262-266`). Profile semantics: `docs/model-headroom/measurement-ontology.md` § 7. Previously silent in this matrix |
+| Golden-lock suite: vendor families | LANDED | Golden locks pin CPU and seal GitHub-runner SKUs; `e4230b4` converges them to **vendor-family granularity on measured payload equality** (EPYC 9V45; Xeon 8370C / 8573C / 6975P-C). Full narrative: `docs/model-headroom/golden-seals.md` (written in a later doc wave; the path resolves after merge) |
+| Carrier test suite | RESTORED | The retired nested checkout's tests were restored into root `tests/` (`9a37a9c`): 46 `test_*.py` files and 814 `def test_` occurrences measured by `find tests -maxdepth 1 -name 'test_*.py' | wc -l` and `grep -rhE 'def test_' tests --include='test_*.py' | wc -l`. Coverage floor pinned at **90**, below the measured carrier floor of **92%** to sit under a ±1pp oscillation band (`pyproject.toml:118-120`; commit `03281ad`). No pytest run here — re-run `uv run pytest` to refresh the percentage |
+| Refusal-direction audit (six findings S1/S2/S3/S4/S5/S8) | CLOSED | Fix commit `bfe245f`; ledger `RELEASE-GAP-LEDGER.json:100-102`. Current behaviour is documented in `docs/guides/runtime-refusal-ablation.md` (mask ordering, float64-accumulated shipped direction, axis-aware cohen_d presentation, per-layer error-path counts, lm_head/embed gate with `--force`) and `docs/guides/paired-model-recovery.md` § 8 (mixed-axis `kind_mismatch`) |
+
+Nothing in this addendum promotes a code path to **VERIFIED**: VERIFIED still
+requires an executed real-model measurement pasted into a report (section 0's
+vocabulary). The install proofs stamped on the 0.7.0b3 build remain dated records;
+re-run them for the wheel/sdist of the current release.
