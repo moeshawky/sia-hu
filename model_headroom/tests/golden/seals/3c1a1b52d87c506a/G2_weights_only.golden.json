@@ -1,0 +1,156 @@
+{
+  "analysis_mode": "diagnostic",
+  "composite_kind": "prior_mixed_expectation",
+  "coverage_metrics": {
+    "coverage": 0.15,
+    "decision_grade": false,
+    "lower_bound": 0.032522544296,
+    "measured_score": 0.21681696197,
+    "measured_weight": 0.15,
+    "total_applicable_weight": 1.0,
+    "unmeasured_weight": 0.85,
+    "upper_bound": 0.882522544296
+  },
+  "decision_grade": false,
+  "evidence_state": "partial_coverage",
+  "headroom_score_measured": 0.21681696197,
+  "measurement_coverage": 0.15,
+  "metadata": {
+    "analysis_mode": "diagnostic",
+    "architecture": "moe",
+    "architecture_details": {
+      "detection_source": "fallback",
+      "family": "unknown",
+      "has_full_attention": false,
+      "has_linear_attention": false,
+      "has_moe": false,
+      "has_mtp": false,
+      "has_vision_tower": false,
+      "subtype": "unknown"
+    },
+    "composite_applicable_weight": 1.0,
+    "composite_kind": "prior_mixed_expectation",
+    "composite_measured_weight": 0.15,
+    "composite_prior": 0.5,
+    "decision_grade_gaps": [
+      "coverage 15% below decision-grade threshold 70%"
+    ],
+    "device": "cpu",
+    "evidence_state": "partial_coverage",
+    "gradient_provenance": {
+      "batch_count": 100,
+      "dataset_hash": "golden-lock-dataset-sha256-0dd5f99",
+      "dataset_type": "golden-lock-synthetic",
+      "gradient_status": null,
+      "gradient_status_raw": null,
+      "loss_function": "cross_entropy",
+      "model_revision": "golden-lock-test",
+      "source_type": "measured",
+      "token_count": 1000000,
+      "verification_status": "verified"
+    },
+    "module_family_summary": {
+      "effective_rank": {
+        "other": {
+          "min_percentage_of_full_rank": 0.21681696197,
+          "worst_layer": "layer_0"
+        }
+      }
+    }
+  },
+  "model_name": "golden-lock-test",
+  "model_path": "/tmp/golden-lock-model",
+  "overall_headroom_score": 0.457522544296,
+  "recommendations": [
+    "Low effective rank suggests weight matrices are low-rank. Consider pruning or low-rank adaptation.",
+    "Low measurement coverage (15% measured). Composite score mixes a neutral 0.5 prior for unmeasured signals (dead_neurons, grad_weight_ratio, growth_factor, load_balance, loss_saturation, specialization); measured-only score is 0.217 with possible range [0.033, 0.883].",
+    "Overall training headroom appears adequate. Monitor signals during continued training."
+  ],
+  "score_lower_bound": 0.032522544296,
+  "score_upper_bound": 0.882522544296,
+  "signals": [
+    {
+      "signal_name": "loss_saturation",
+      "source_type": "unavailable",
+      "status": "skipped",
+      "verification_status": "unavailable"
+    },
+    {
+      "signal_name": "growth_factor",
+      "source_type": "unavailable",
+      "status": "skipped",
+      "verification_status": "unavailable"
+    },
+    {
+      "data": {
+        "confidence": 0.95,
+        "coverage": null,
+        "entropy": 1.243886947632,
+        "error_message": null,
+        "parent_shape": null,
+        "percentage_of_full_rank": 0.21681696197,
+        "rank": 3.46907139152,
+        "sample_count": null,
+        "sampling_mode": "full_matrix",
+        "signal_status": "computed",
+        "singular_values_count": 16,
+        "state": null
+      },
+      "sampling_mode": "full_matrix",
+      "signal_name": "effective_rank",
+      "source_type": "measured",
+      "status": "computed",
+      "verification_status": "verified"
+    },
+    {
+      "data": [
+        {
+          "error_message": null,
+          "is_high_pressure": null,
+          "layer_name": "layer_0",
+          "ratio": null,
+          "signal_status": "no_gradient",
+          "z_score": null
+        },
+        {
+          "error_message": null,
+          "is_high_pressure": null,
+          "layer_name": "layer_1",
+          "ratio": null,
+          "signal_status": "no_gradient",
+          "z_score": null
+        },
+        {
+          "error_message": null,
+          "is_high_pressure": null,
+          "layer_name": "layer_2",
+          "ratio": null,
+          "signal_status": "no_gradient",
+          "z_score": null
+        }
+      ],
+      "signal_name": "grad_weight_ratio",
+      "source_type": "measured",
+      "status": "no_gradient",
+      "verification_status": "verified"
+    },
+    {
+      "signal_name": "dead_neurons",
+      "source_type": "unavailable",
+      "status": "skipped",
+      "verification_status": "unavailable"
+    },
+    {
+      "signal_name": "load_balance",
+      "source_type": "unavailable",
+      "status": "skipped",
+      "verification_status": "unavailable"
+    },
+    {
+      "signal_name": "specialization",
+      "source_type": "unavailable",
+      "status": "skipped",
+      "verification_status": "unavailable"
+    }
+  ]
+}
