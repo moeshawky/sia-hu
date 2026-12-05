@@ -18,6 +18,203 @@
     "torch": "2.15.0+cu132",
     "verify_env": "/opt/dlami/nvme/sia-hu-verify"
   },
+  "families": [
+    {
+      "canonical_seal": "ec095dae8aefb95b",
+      "evidence": "equality matrix: 8 environments x 8 fixtures, zero intra-vendor divergence, 7/8 cross-vendor divergence (G6 host-invariant); payloads mechanically extracted from fail-closed CI dumps; matrix + provenance: /tmp/opencode/sealconverge-scratchpad.md; licensed cpu_models: AMD EPYC 9V74 80-Core Processor (run 47505736907); AMD EPYC 9V45 96-Core Processor (run 47520848407)",
+      "fixtures": [
+        {
+          "description": "all-computed MoE path: loss+isoFLOP+weight pairs+channel stats+routing+experts",
+          "file": "seals/ec095dae8aefb95b/G1_full_evidence_moe.golden.json",
+          "name": "G1",
+          "sha256": "b039ca961efa7e6b535815207f9796c135f00451cf7968cddb46191226ea915b"
+        },
+        {
+          "description": "weight pairs without gradients: R-04 no_gradient arm",
+          "file": "seals/ec095dae8aefb95b/G2_weights_only.golden.json",
+          "name": "G2",
+          "sha256": "55959890120382a811191cd2381784ea5f75d40647f2caea76523e58fcb724af"
+        },
+        {
+          "description": "all measured_zero gradients (F3 case): R-04 status measured_zero",
+          "file": "seals/ec095dae8aefb95b/G3_all_measured_zero.golden.json",
+          "name": "G3",
+          "sha256": "2db5f0d5482fc183588b74a708a935d3682322abf8605e8fe3e12be3a1404c14"
+        },
+        {
+          "description": "mixed zero+finite gradients: R-04 computed with zeros participating",
+          "file": "seals/ec095dae8aefb95b/G4_mixed_zero.golden.json",
+          "name": "G4",
+          "sha256": "d43d5d9823118ffa6bc394d5d07c93ba74640e4422a60f363705a789c88b3f4a"
+        },
+        {
+          "description": "dense architecture: R-06/R-07 single_expert exclusion arms",
+          "file": "seals/ec095dae8aefb95b/G5_dense.golden.json",
+          "name": "G5",
+          "sha256": "a6469872484c444797b7c6a4e68d2d8a600fe0d0d096e24fac15ed415b52b49d"
+        },
+        {
+          "description": "no evidence: all signals skipped, insufficient_evidence",
+          "file": "seals/ec095dae8aefb95b/G6_empty.golden.json",
+          "name": "G6",
+          "sha256": "4c150a83cb745d6f94848b5e66c39ee3f9cb321d16b61362f1b335a81f8a19a6"
+        },
+        {
+          "description": "invalid arms: inf gradient + zero weight + missing gradient",
+          "file": "seals/ec095dae8aefb95b/G7_invalid_arms.golden.json",
+          "name": "G7",
+          "sha256": "0e5cc71fc21f30863676b457ad4d64153f2f45595d3b91516d857e92bec0b114"
+        },
+        {
+          "description": "synthetic unverified source without gradient provenance: gap paths",
+          "file": "seals/ec095dae8aefb95b/G8_synthetic_source.golden.json",
+          "name": "G8",
+          "sha256": "e3b3afbd0f1146bb6c9639cb7a46ed585dee1631dfd504e1b62e93059367b046"
+        }
+      ],
+      "head": "6e18b5354c6fbcc00e6f0269344130b09058887b",
+      "id": "fam-57f368463bca8a78",
+      "match": {
+        "cpu_vendor": "AMD",
+        "os_id": "ubuntu",
+        "os_version_id": "26.04",
+        "torch_cpu_capability": "AVX512",
+        "torch_version": "2.15.0+cu132"
+      },
+      "reason": "vendor-family consolidation (run 47520848407 convergence): all licensed SKUs measured byte-identical to seal ec095dae8aefb95b",
+      "sealed_at": "2026-12-05T12:55:22.013704+00:00"
+    },
+    {
+      "canonical_seal": "ec095dae8aefb95b",
+      "evidence": "equality matrix: 8 environments x 8 fixtures, zero intra-vendor divergence, 7/8 cross-vendor divergence (G6 host-invariant); payloads mechanically extracted from fail-closed CI dumps; matrix + provenance: /tmp/opencode/sealconverge-scratchpad.md; licensed cpu_models: AMD EPYC 7763 64-Core Processor (run 47505235753)",
+      "fixtures": [
+        {
+          "description": "all-computed MoE path: loss+isoFLOP+weight pairs+channel stats+routing+experts",
+          "file": "seals/ec095dae8aefb95b/G1_full_evidence_moe.golden.json",
+          "name": "G1",
+          "sha256": "b039ca961efa7e6b535815207f9796c135f00451cf7968cddb46191226ea915b"
+        },
+        {
+          "description": "weight pairs without gradients: R-04 no_gradient arm",
+          "file": "seals/ec095dae8aefb95b/G2_weights_only.golden.json",
+          "name": "G2",
+          "sha256": "55959890120382a811191cd2381784ea5f75d40647f2caea76523e58fcb724af"
+        },
+        {
+          "description": "all measured_zero gradients (F3 case): R-04 status measured_zero",
+          "file": "seals/ec095dae8aefb95b/G3_all_measured_zero.golden.json",
+          "name": "G3",
+          "sha256": "2db5f0d5482fc183588b74a708a935d3682322abf8605e8fe3e12be3a1404c14"
+        },
+        {
+          "description": "mixed zero+finite gradients: R-04 computed with zeros participating",
+          "file": "seals/ec095dae8aefb95b/G4_mixed_zero.golden.json",
+          "name": "G4",
+          "sha256": "d43d5d9823118ffa6bc394d5d07c93ba74640e4422a60f363705a789c88b3f4a"
+        },
+        {
+          "description": "dense architecture: R-06/R-07 single_expert exclusion arms",
+          "file": "seals/ec095dae8aefb95b/G5_dense.golden.json",
+          "name": "G5",
+          "sha256": "a6469872484c444797b7c6a4e68d2d8a600fe0d0d096e24fac15ed415b52b49d"
+        },
+        {
+          "description": "no evidence: all signals skipped, insufficient_evidence",
+          "file": "seals/ec095dae8aefb95b/G6_empty.golden.json",
+          "name": "G6",
+          "sha256": "4c150a83cb745d6f94848b5e66c39ee3f9cb321d16b61362f1b335a81f8a19a6"
+        },
+        {
+          "description": "invalid arms: inf gradient + zero weight + missing gradient",
+          "file": "seals/ec095dae8aefb95b/G7_invalid_arms.golden.json",
+          "name": "G7",
+          "sha256": "0e5cc71fc21f30863676b457ad4d64153f2f45595d3b91516d857e92bec0b114"
+        },
+        {
+          "description": "synthetic unverified source without gradient provenance: gap paths",
+          "file": "seals/ec095dae8aefb95b/G8_synthetic_source.golden.json",
+          "name": "G8",
+          "sha256": "e3b3afbd0f1146bb6c9639cb7a46ed585dee1631dfd504e1b62e93059367b046"
+        }
+      ],
+      "head": "6e18b5354c6fbcc00e6f0269344130b09058887b",
+      "id": "fam-664295a401c8046b",
+      "match": {
+        "cpu_vendor": "AMD",
+        "os_id": "ubuntu",
+        "os_version_id": "26.04",
+        "torch_cpu_capability": "AVX2",
+        "torch_version": "2.15.0+cu132"
+      },
+      "reason": "vendor-family consolidation (run 47520848407 convergence): all licensed SKUs measured byte-identical to seal ec095dae8aefb95b",
+      "sealed_at": "2026-12-05T12:55:22.013704+00:00"
+    },
+    {
+      "canonical_seal": "1fd0a3dcce3666d3",
+      "evidence": "equality matrix: 8 environments x 8 fixtures, zero intra-vendor divergence, 7/8 cross-vendor divergence (G6 host-invariant); payloads mechanically extracted from fail-closed CI dumps; matrix + provenance: /tmp/opencode/sealconverge-scratchpad.md; licensed cpu_models: Intel(R) Xeon(R) Platinum 8559C (dev host, primary seal); INTEL(R) XEON(R) PLATINUM 8573C (run 47519482705); Intel(R) Xeon(R) 6975P-C (run 47520351563); Intel(R) Xeon(R) Platinum 8370C (run 47520848407)",
+      "fixtures": [
+        {
+          "description": "all-computed MoE path: loss+isoFLOP+weight pairs+channel stats+routing+experts",
+          "file": "G1_full_evidence_moe.golden.json",
+          "name": "G1",
+          "sha256": "cb8c9478d91df3471d07e01ec6951d4f485e8e016d5d35d9f9821e6afe846a48"
+        },
+        {
+          "description": "weight pairs without gradients: R-04 no_gradient arm",
+          "file": "G2_weights_only.golden.json",
+          "name": "G2",
+          "sha256": "a0bd7103d83f2d1a0597d2cddd964c516233e5231580de670753c8e8be10e6cf"
+        },
+        {
+          "description": "all measured_zero gradients (F3 case): R-04 status measured_zero",
+          "file": "G3_all_measured_zero.golden.json",
+          "name": "G3",
+          "sha256": "dfaecc773a7aa6a11ed7c640e16d0a45dce556af7fac4bacc003ed8c72926b4f"
+        },
+        {
+          "description": "mixed zero+finite gradients: R-04 computed with zeros participating",
+          "file": "G4_mixed_zero.golden.json",
+          "name": "G4",
+          "sha256": "64454b32c129724c5328e4ce0c63d719166154e7f07c4f62f89ac40e66ab6fbc"
+        },
+        {
+          "description": "dense architecture: R-06/R-07 single_expert exclusion arms",
+          "file": "G5_dense.golden.json",
+          "name": "G5",
+          "sha256": "01f73ee9ac7aa247d4568278883a9ca195c137dcf6d62d1b3df45ed9effb944d"
+        },
+        {
+          "description": "no evidence: all signals skipped, insufficient_evidence",
+          "file": "G6_empty.golden.json",
+          "name": "G6",
+          "sha256": "4c150a83cb745d6f94848b5e66c39ee3f9cb321d16b61362f1b335a81f8a19a6"
+        },
+        {
+          "description": "invalid arms: inf gradient + zero weight + missing gradient",
+          "file": "G7_invalid_arms.golden.json",
+          "name": "G7",
+          "sha256": "d6d6a75f42c0eb12e340fad50841a0d43ef0ff542fa5ec68e011009a1f3a1342"
+        },
+        {
+          "description": "synthetic unverified source without gradient provenance: gap paths",
+          "file": "G8_synthetic_source.golden.json",
+          "name": "G8",
+          "sha256": "23b1fde3b65710ba95d6880510002d8ab8216d47bcd12de238eeb9e8cadde3af"
+        }
+      ],
+      "head": "6e18b5354c6fbcc00e6f0269344130b09058887b",
+      "id": "fam-6df17331a80f74c0",
+      "match": {
+        "cpu_vendor": "INTEL",
+        "os_id": "ubuntu",
+        "os_version_id": "26.04",
+        "torch_cpu_capability": "AVX512",
+        "torch_version": "2.15.0+cu132"
+      },
+      "reason": "vendor-family consolidation (run 47520848407 convergence): all licensed SKUs measured byte-identical to seal 1fd0a3dcce3666d3",
+      "sealed_at": "2026-12-05T12:55:22.013704+00:00"
+    }
+  ],
   "fixtures": [
     {
       "description": "all-computed MoE path: loss+isoFLOP+weight pairs+channel stats+routing+experts",
@@ -325,6 +522,198 @@
       "new_sha256": "23b1fde3b65710ba95d6880510002d8ab8216d47bcd12de238eeb9e8cadde3af",
       "old_sha256": "none",
       "seal": "3c1a1b52d87c506a"
+    },
+    {
+      "fixture": "G1",
+      "kind": "registry-family-consolidation",
+      "new_sha256": "b039ca961efa7e6b535815207f9796c135f00451cf7968cddb46191226ea915b",
+      "old_sha256": "b039ca961efa7e6b535815207f9796c135f00451cf7968cddb46191226ea915b",
+      "reason": "additive family pointer at canonical seal ec095dae8aefb95b; golden content unchanged",
+      "seal": "fam-57f368463bca8a78"
+    },
+    {
+      "fixture": "G2",
+      "kind": "registry-family-consolidation",
+      "new_sha256": "55959890120382a811191cd2381784ea5f75d40647f2caea76523e58fcb724af",
+      "old_sha256": "55959890120382a811191cd2381784ea5f75d40647f2caea76523e58fcb724af",
+      "reason": "additive family pointer at canonical seal ec095dae8aefb95b; golden content unchanged",
+      "seal": "fam-57f368463bca8a78"
+    },
+    {
+      "fixture": "G3",
+      "kind": "registry-family-consolidation",
+      "new_sha256": "2db5f0d5482fc183588b74a708a935d3682322abf8605e8fe3e12be3a1404c14",
+      "old_sha256": "2db5f0d5482fc183588b74a708a935d3682322abf8605e8fe3e12be3a1404c14",
+      "reason": "additive family pointer at canonical seal ec095dae8aefb95b; golden content unchanged",
+      "seal": "fam-57f368463bca8a78"
+    },
+    {
+      "fixture": "G4",
+      "kind": "registry-family-consolidation",
+      "new_sha256": "d43d5d9823118ffa6bc394d5d07c93ba74640e4422a60f363705a789c88b3f4a",
+      "old_sha256": "d43d5d9823118ffa6bc394d5d07c93ba74640e4422a60f363705a789c88b3f4a",
+      "reason": "additive family pointer at canonical seal ec095dae8aefb95b; golden content unchanged",
+      "seal": "fam-57f368463bca8a78"
+    },
+    {
+      "fixture": "G5",
+      "kind": "registry-family-consolidation",
+      "new_sha256": "a6469872484c444797b7c6a4e68d2d8a600fe0d0d096e24fac15ed415b52b49d",
+      "old_sha256": "a6469872484c444797b7c6a4e68d2d8a600fe0d0d096e24fac15ed415b52b49d",
+      "reason": "additive family pointer at canonical seal ec095dae8aefb95b; golden content unchanged",
+      "seal": "fam-57f368463bca8a78"
+    },
+    {
+      "fixture": "G6",
+      "kind": "registry-family-consolidation",
+      "new_sha256": "4c150a83cb745d6f94848b5e66c39ee3f9cb321d16b61362f1b335a81f8a19a6",
+      "old_sha256": "4c150a83cb745d6f94848b5e66c39ee3f9cb321d16b61362f1b335a81f8a19a6",
+      "reason": "additive family pointer at canonical seal ec095dae8aefb95b; golden content unchanged",
+      "seal": "fam-57f368463bca8a78"
+    },
+    {
+      "fixture": "G7",
+      "kind": "registry-family-consolidation",
+      "new_sha256": "0e5cc71fc21f30863676b457ad4d64153f2f45595d3b91516d857e92bec0b114",
+      "old_sha256": "0e5cc71fc21f30863676b457ad4d64153f2f45595d3b91516d857e92bec0b114",
+      "reason": "additive family pointer at canonical seal ec095dae8aefb95b; golden content unchanged",
+      "seal": "fam-57f368463bca8a78"
+    },
+    {
+      "fixture": "G8",
+      "kind": "registry-family-consolidation",
+      "new_sha256": "e3b3afbd0f1146bb6c9639cb7a46ed585dee1631dfd504e1b62e93059367b046",
+      "old_sha256": "e3b3afbd0f1146bb6c9639cb7a46ed585dee1631dfd504e1b62e93059367b046",
+      "reason": "additive family pointer at canonical seal ec095dae8aefb95b; golden content unchanged",
+      "seal": "fam-57f368463bca8a78"
+    },
+    {
+      "fixture": "G1",
+      "kind": "registry-family-consolidation",
+      "new_sha256": "b039ca961efa7e6b535815207f9796c135f00451cf7968cddb46191226ea915b",
+      "old_sha256": "b039ca961efa7e6b535815207f9796c135f00451cf7968cddb46191226ea915b",
+      "reason": "additive family pointer at canonical seal ec095dae8aefb95b; golden content unchanged",
+      "seal": "fam-664295a401c8046b"
+    },
+    {
+      "fixture": "G2",
+      "kind": "registry-family-consolidation",
+      "new_sha256": "55959890120382a811191cd2381784ea5f75d40647f2caea76523e58fcb724af",
+      "old_sha256": "55959890120382a811191cd2381784ea5f75d40647f2caea76523e58fcb724af",
+      "reason": "additive family pointer at canonical seal ec095dae8aefb95b; golden content unchanged",
+      "seal": "fam-664295a401c8046b"
+    },
+    {
+      "fixture": "G3",
+      "kind": "registry-family-consolidation",
+      "new_sha256": "2db5f0d5482fc183588b74a708a935d3682322abf8605e8fe3e12be3a1404c14",
+      "old_sha256": "2db5f0d5482fc183588b74a708a935d3682322abf8605e8fe3e12be3a1404c14",
+      "reason": "additive family pointer at canonical seal ec095dae8aefb95b; golden content unchanged",
+      "seal": "fam-664295a401c8046b"
+    },
+    {
+      "fixture": "G4",
+      "kind": "registry-family-consolidation",
+      "new_sha256": "d43d5d9823118ffa6bc394d5d07c93ba74640e4422a60f363705a789c88b3f4a",
+      "old_sha256": "d43d5d9823118ffa6bc394d5d07c93ba74640e4422a60f363705a789c88b3f4a",
+      "reason": "additive family pointer at canonical seal ec095dae8aefb95b; golden content unchanged",
+      "seal": "fam-664295a401c8046b"
+    },
+    {
+      "fixture": "G5",
+      "kind": "registry-family-consolidation",
+      "new_sha256": "a6469872484c444797b7c6a4e68d2d8a600fe0d0d096e24fac15ed415b52b49d",
+      "old_sha256": "a6469872484c444797b7c6a4e68d2d8a600fe0d0d096e24fac15ed415b52b49d",
+      "reason": "additive family pointer at canonical seal ec095dae8aefb95b; golden content unchanged",
+      "seal": "fam-664295a401c8046b"
+    },
+    {
+      "fixture": "G6",
+      "kind": "registry-family-consolidation",
+      "new_sha256": "4c150a83cb745d6f94848b5e66c39ee3f9cb321d16b61362f1b335a81f8a19a6",
+      "old_sha256": "4c150a83cb745d6f94848b5e66c39ee3f9cb321d16b61362f1b335a81f8a19a6",
+      "reason": "additive family pointer at canonical seal ec095dae8aefb95b; golden content unchanged",
+      "seal": "fam-664295a401c8046b"
+    },
+    {
+      "fixture": "G7",
+      "kind": "registry-family-consolidation",
+      "new_sha256": "0e5cc71fc21f30863676b457ad4d64153f2f45595d3b91516d857e92bec0b114",
+      "old_sha256": "0e5cc71fc21f30863676b457ad4d64153f2f45595d3b91516d857e92bec0b114",
+      "reason": "additive family pointer at canonical seal ec095dae8aefb95b; golden content unchanged",
+      "seal": "fam-664295a401c8046b"
+    },
+    {
+      "fixture": "G8",
+      "kind": "registry-family-consolidation",
+      "new_sha256": "e3b3afbd0f1146bb6c9639cb7a46ed585dee1631dfd504e1b62e93059367b046",
+      "old_sha256": "e3b3afbd0f1146bb6c9639cb7a46ed585dee1631dfd504e1b62e93059367b046",
+      "reason": "additive family pointer at canonical seal ec095dae8aefb95b; golden content unchanged",
+      "seal": "fam-664295a401c8046b"
+    },
+    {
+      "fixture": "G1",
+      "kind": "registry-family-consolidation",
+      "new_sha256": "cb8c9478d91df3471d07e01ec6951d4f485e8e016d5d35d9f9821e6afe846a48",
+      "old_sha256": "cb8c9478d91df3471d07e01ec6951d4f485e8e016d5d35d9f9821e6afe846a48",
+      "reason": "additive family pointer at canonical seal 1fd0a3dcce3666d3; golden content unchanged",
+      "seal": "fam-6df17331a80f74c0"
+    },
+    {
+      "fixture": "G2",
+      "kind": "registry-family-consolidation",
+      "new_sha256": "a0bd7103d83f2d1a0597d2cddd964c516233e5231580de670753c8e8be10e6cf",
+      "old_sha256": "a0bd7103d83f2d1a0597d2cddd964c516233e5231580de670753c8e8be10e6cf",
+      "reason": "additive family pointer at canonical seal 1fd0a3dcce3666d3; golden content unchanged",
+      "seal": "fam-6df17331a80f74c0"
+    },
+    {
+      "fixture": "G3",
+      "kind": "registry-family-consolidation",
+      "new_sha256": "dfaecc773a7aa6a11ed7c640e16d0a45dce556af7fac4bacc003ed8c72926b4f",
+      "old_sha256": "dfaecc773a7aa6a11ed7c640e16d0a45dce556af7fac4bacc003ed8c72926b4f",
+      "reason": "additive family pointer at canonical seal 1fd0a3dcce3666d3; golden content unchanged",
+      "seal": "fam-6df17331a80f74c0"
+    },
+    {
+      "fixture": "G4",
+      "kind": "registry-family-consolidation",
+      "new_sha256": "64454b32c129724c5328e4ce0c63d719166154e7f07c4f62f89ac40e66ab6fbc",
+      "old_sha256": "64454b32c129724c5328e4ce0c63d719166154e7f07c4f62f89ac40e66ab6fbc",
+      "reason": "additive family pointer at canonical seal 1fd0a3dcce3666d3; golden content unchanged",
+      "seal": "fam-6df17331a80f74c0"
+    },
+    {
+      "fixture": "G5",
+      "kind": "registry-family-consolidation",
+      "new_sha256": "01f73ee9ac7aa247d4568278883a9ca195c137dcf6d62d1b3df45ed9effb944d",
+      "old_sha256": "01f73ee9ac7aa247d4568278883a9ca195c137dcf6d62d1b3df45ed9effb944d",
+      "reason": "additive family pointer at canonical seal 1fd0a3dcce3666d3; golden content unchanged",
+      "seal": "fam-6df17331a80f74c0"
+    },
+    {
+      "fixture": "G6",
+      "kind": "registry-family-consolidation",
+      "new_sha256": "4c150a83cb745d6f94848b5e66c39ee3f9cb321d16b61362f1b335a81f8a19a6",
+      "old_sha256": "4c150a83cb745d6f94848b5e66c39ee3f9cb321d16b61362f1b335a81f8a19a6",
+      "reason": "additive family pointer at canonical seal 1fd0a3dcce3666d3; golden content unchanged",
+      "seal": "fam-6df17331a80f74c0"
+    },
+    {
+      "fixture": "G7",
+      "kind": "registry-family-consolidation",
+      "new_sha256": "d6d6a75f42c0eb12e340fad50841a0d43ef0ff542fa5ec68e011009a1f3a1342",
+      "old_sha256": "d6d6a75f42c0eb12e340fad50841a0d43ef0ff542fa5ec68e011009a1f3a1342",
+      "reason": "additive family pointer at canonical seal 1fd0a3dcce3666d3; golden content unchanged",
+      "seal": "fam-6df17331a80f74c0"
+    },
+    {
+      "fixture": "G8",
+      "kind": "registry-family-consolidation",
+      "new_sha256": "23b1fde3b65710ba95d6880510002d8ab8216d47bcd12de238eeb9e8cadde3af",
+      "old_sha256": "23b1fde3b65710ba95d6880510002d8ab8216d47bcd12de238eeb9e8cadde3af",
+      "reason": "additive family pointer at canonical seal 1fd0a3dcce3666d3; golden content unchanged",
+      "seal": "fam-6df17331a80f74c0"
     }
   ],
   "seals": [

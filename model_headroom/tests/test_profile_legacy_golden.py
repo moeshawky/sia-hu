@@ -17,6 +17,15 @@ host-keyed. The suite resolves the MANIFEST seal matching this host's
 environment fingerprint; an unsealed host fails CLOSED with a gzip+base64
 payload dump (never skipped, never tolerant), so every committed lock stays
 byte-exact for exactly the environment class it was recorded from.
+
+Family seals (convergence 2026-12-05, run 47520848407): the per-SKU chase
+against the free-runner fleet ended where the evidence put it — payload
+content-classes coincide with vendor families, so MANIFEST may additively
+license family entries (cpu_vendor + os image + torch capability + torch
+build, pointing at a canonical per-family seal directory). Exact-SKU seals
+keep precedence. The fail-closed posture is unchanged: no match fails closed
+with a dump, and a family-matched payload that is not byte-identical fails
+closed with its own distinct GOLDEN SEAL FAMILY MISMATCH dump.
 """
 
 from __future__ import annotations
@@ -77,16 +86,32 @@ def _load_manifest() -> dict[str, object]:
     return json.loads((GOLDEN_DIR / "MANIFEST.json").read_text())
 
 
-def _active_seal(manifest: dict[str, object]) -> dict[str, object] | None:
-    """Return the seal entry matching this host's environment fingerprint."""
-    want = gen.seal_id(gen.environment_fingerprint())
+def _resolve_seal(
+    manifest: dict[str, object],
+) -> tuple[dict[str, object] | None, str | None]:
+    """Seal entry valid on this host, plus how it matched ('exact'/'family').
+
+    Exact-SKU seals take precedence over family seals, so every host that was
+    green before this registry layer stays green on the same bytes. Family
+    seals change WHICH committed bytes a host may be checked against, never
+    how tightly: a family match with byte-different payload still fails
+    closed (see _assert_golden_drift). No match at all returns (None, None)
+    and the caller fails closed with a payload dump.
+    """
+    fingerprint = gen.environment_fingerprint()
+    want = gen.seal_id(fingerprint)
     seals = manifest.get("seals")
-    if not isinstance(seals, list):
-        return None
-    for entry in seals:
-        if isinstance(entry, dict) and entry.get("id") == want:
-            return entry
-    return None
+    if isinstance(seals, list):
+        for entry in seals:
+            if isinstance(entry, dict) and entry.get("id") == want:
+                return entry, "exact"
+    want_family = gen.family_id(fingerprint)
+    families = manifest.get("families")
+    if isinstance(families, list):
+        for entry in families:
+            if isinstance(entry, dict) and entry.get("id") == want_family:
+                return entry, "family"
+    return None, None
 
 
 def _fail_missing_seal(name: str, current_wire: dict[str, object]) -> None:
@@ -95,6 +120,8 @@ def _fail_missing_seal(name: str, current_wire: dict[str, object]) -> None:
     A host with no committed seal is a missing measurement, never a pass: the
     dump in the message is the byte-exact canonical fixture serialization
     (gzip+base64) so the seal can be committed and the next run locks it.
+    This is the NO-MATCH taxonomy arm; a host that matches a family but whose
+    payload is not byte-identical gets _fail_family_mismatch instead.
     """
     fingerprint = gen.environment_fingerprint()
     pytest.fail(
@@ -105,11 +132,48 @@ def _fail_missing_seal(name: str, current_wire: dict[str, object]) -> None:
     )
 
 
-def _load_golden(name: str, current_wire: dict[str, object]) -> dict[str, object]:
-    """Golden payload for one fixture from the seal valid on this host."""
+def _fail_family_mismatch(name: str, current_wire: dict[str, object]) -> None:
+    """Fail closed when a family seal matches but the payload is not it.
+
+    The family rule licenses breadth of matching from the measured equality
+    matrix, never tolerance for drift: this payload is a new content class
+    (or a compute regression) and gets dumped byte-exactly, exactly like the
+    no-match case, with a distinct message so CI readers can tell the two
+    fail-closed arms apart.
+    """
+    fingerprint = gen.environment_fingerprint()
+    pytest.fail(
+        "GOLDEN SEAL FAMILY MISMATCH (fail-closed): a vendor-family seal "
+        "matches this environment but this payload is not byte-identical to "
+        "the family golden; if the compute class changed, decode "
+        "payload_gz_b64 and commit the exact-SKU seal. "
+        f"fingerprint={json.dumps(fingerprint, sort_keys=True)} "
+        f"fixture={name} payload_gz_b64={gen.payload_dump(current_wire)}"
+    )
+
+
+def _assert_golden_drift(
+    name: str, diffs: list[str], resolution: str, current_wire: dict[str, object]
+) -> None:
+    """Byte-identity gate with fail-closed taxonomy (never tolerant)."""
+    if diffs and resolution == "family":
+        _fail_family_mismatch(name, current_wire)
+    assert diffs == [], f"{name} legacy drift:\n" + "\n".join(diffs)
+
+
+def _load_golden(
+    name: str, current_wire: dict[str, object]
+) -> tuple[dict[str, object], str]:
+    """Golden payload for one fixture from the seal valid on this host.
+
+    Returns (golden_wire, resolution) with resolution 'exact' or 'family';
+    callers that byte-compare must route their diff list through
+    _assert_golden_drift so a family-matched host gets the distinct
+    fail-closed message.
+    """
     manifest = _load_manifest()
-    seal = _active_seal(manifest)
-    if seal is None:
+    seal, resolution = _resolve_seal(manifest)
+    if seal is None or resolution is None:
         _fail_missing_seal(name, current_wire)
         raise AssertionError  # unreachable; pytest.fail raises
     fixtures = seal["fixtures"]
@@ -120,7 +184,7 @@ def _load_golden(name: str, current_wire: dict[str, object]) -> dict[str, object
             path = GOLDEN_DIR / str(entry["file"])
             if not path.exists():
                 pytest.fail(f"seal {seal['id']} names missing file {path}")
-            return json.loads(path.read_text())
+            return json.loads(path.read_text()), resolution
     pytest.fail(f"seal {seal['id']} has no fixture {name}")
     raise AssertionError  # unreachable; pytest.fail raises
 
@@ -204,17 +268,78 @@ def test_manifest_provenance_and_tamper_seal() -> None:
             assert field in event, f"regeneration event lacks {field}"
 
 
+def test_family_registry_integrity() -> None:
+    """Family entries are additive, tamper-checkable pointers at seal content.
+
+    A family entry must carry the complete FAMILY_MATCH_FIELDS match, an id
+    re-derivable from that match, an evidence line naming what licensed it,
+    and fixture entries byte-identical to its canonical seal's own entries
+    (same file, same sha256, verified against disk). Families own no golden
+    bytes of their own — the byte-identity lock stays the canonical seal's.
+    """
+    manifest = _load_manifest()
+    families = manifest.get("families", [])
+    assert isinstance(families, list)
+    seals = {str(e["id"]): e for e in manifest["seals"] if isinstance(e, dict)}
+    ids = [str(entry["id"]) for entry in families]
+    assert len(ids) == len(set(ids)), "duplicate family ids"
+    assert not set(ids) & set(seals), "family ids namespace-separate from seal ids"
+    for entry in families:
+        assert isinstance(entry, dict)
+        for field in (
+            "id",
+            "match",
+            "canonical_seal",
+            "sealed_at",
+            "head",
+            "reason",
+            "evidence",
+        ):
+            assert entry.get(field), f"family {entry.get('id')} lacks {field}"
+        match = entry["match"]
+        assert isinstance(match, dict)
+        assert set(match) == set(gen.FAMILY_MATCH_FIELDS), (
+            f"family {entry['id']} match fields drift from the match rule"
+        )
+        assert entry["id"] == gen.family_id(match), (
+            f"family {entry['id']} id does not re-derive from its match fields"
+        )
+        assert match["cpu_vendor"] in {"AMD", "INTEL"}, (
+            "cpu_vendor OTHER matches no licensed family by construction; a "
+            "'fam-' id over OTHER would be an unlicensed pointer"
+        )
+        canonical = seals[str(entry["canonical_seal"])]
+        canon = {
+            str(f["name"]): f for f in canonical["fixtures"] if isinstance(f, dict)
+        }
+        fixtures = entry["fixtures"]
+        assert isinstance(fixtures, list) and len(fixtures) == len(FIXTURE_NAMES), (
+            f"family {entry['id']} lacks complete fixture coverage"
+        )
+        for fixture in fixtures:
+            assert isinstance(fixture, dict)
+            assert str(fixture["name"]) in canon
+            assert fixture["file"] == canon[str(fixture["name"])]["file"]
+            assert fixture["sha256"] == canon[str(fixture["name"])]["sha256"]
+            digest = hashlib.sha256(
+                (GOLDEN_DIR / str(fixture["file"])).read_bytes()
+            ).hexdigest()
+            assert digest == fixture["sha256"], (
+                f"family golden {fixture['file']} drifted from MANIFEST"
+            )
+
+
 @pytest.mark.parametrize("name", FIXTURE_NAMES)
 def test_tier1_frozen_fields_byte_identical(
     name: str, current_default_runs: dict[str, dict[str, object]]
 ) -> None:
     current_wire = current_default_runs[name]
-    golden = _strip_allowlisted(_load_golden(name, current_wire))
+    golden_wire, resolution = _load_golden(name, current_wire)
+    golden = _strip_allowlisted(golden_wire)
     current = _strip_allowlisted(current_wire)
     diffs = _diff_paths(golden, current)
-    assert diffs == [], f"{name} legacy drift:\n" + "\n".join(diffs)
+    _assert_golden_drift(name, diffs, resolution, current_wire)
 
-    golden_wire = _load_golden(name, current_wire)
     assert (
         current_wire["overall_headroom_score"] == golden_wire["overall_headroom_score"]
     )
@@ -249,7 +374,7 @@ def test_tier2_no_silent_new_keys(
     name: str, current_default_runs: dict[str, dict[str, object]]
 ) -> None:
     current = current_default_runs[name]
-    golden = _load_golden(name, current)
+    golden, _resolution = _load_golden(name, current)
     new_top = set(current) - set(golden)
     assert new_top <= set(TOP_ALLOWLIST), (
         f"{name} silent top-level keys: {sorted(new_top)}"
@@ -285,11 +410,10 @@ def test_tier3_profile_isolation(name: str, profile: str) -> None:
     with gen.cpu_determinism():
         report = run_analysis(**kwargs, profile=profile)
     current_wire = gen.report_to_golden_dict(report)
-    golden = _strip_allowlisted(_load_golden(name, current_wire))
+    golden_wire, resolution = _load_golden(name, current_wire)
+    golden = _strip_allowlisted(golden_wire)
     diffs = _diff_paths(golden, _strip_allowlisted(current_wire))
-    assert diffs == [], f"{name} under {profile} reweighted legacy: \n" + "\n".join(
-        diffs
-    )
+    _assert_golden_drift(name, diffs, resolution, current_wire)
     metadata = current_wire["metadata"]
     assert isinstance(metadata, dict)
     assert metadata["measurement_profile"] == profile
@@ -299,8 +423,9 @@ def test_tier3_profile_isolation(name: str, profile: str) -> None:
 
 def test_golden_suite_is_falsifiable(monkeypatch: pytest.MonkeyPatch) -> None:
     baseline = gen.run_fixture_canonical("G1")
-    golden = _strip_allowlisted(_load_golden("G1", baseline))
-    assert _diff_paths(golden, baseline) == []
+    golden_wire, _resolution = _load_golden("G1", baseline)
+    golden = _strip_allowlisted(golden_wire)
+    _assert_golden_drift("G1", _diff_paths(golden, baseline), _resolution, baseline)
 
     weights = scoring.DEFAULT_SIGNAL_WEIGHTS
     monkeypatch.setitem(weights, "effective_rank", weights["effective_rank"] + 0.01)

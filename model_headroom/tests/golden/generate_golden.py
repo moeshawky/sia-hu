@@ -24,6 +24,16 @@ is legitimate for a pin/manifest repair when the frozen fields are unchanged
 and every hash transition is recorded; the base-commit guard still forbids
 generating goldens from foreign trees.
 
+Seal registry granularity (convergence 2026-12-05, run 47520848407): the
+per-SKU seal chase against the unbounded GitHub free-runner fleet ended with
+a measured decision — the fleet census proved payload content-classes coincide
+with vendor families, so MANIFEST.json may additively carry ``families``
+(match key ``cpu_vendor`` + os_id + os_version_id + torch_cpu_capability +
+torch_version, pointing at a canonical per-family seal directory). Exact-SKU
+seals keep precedence; families are evidence-licensed breadth, not tolerance,
+and any payload outside a licensed family or byte-different inside one still
+fails closed with a dump.
+
 The module is import-safe: importing it defines builders and helpers only;
 generation runs under ``main()``. The regression suite
 (``model_headroom/tests/test_profile_legacy_golden.py``) loads it via
@@ -137,6 +147,76 @@ def seal_id(fingerprint: dict[str, str]) -> str:
     """Short stable id for an environment fingerprint (sha256 prefix)."""
     payload = json.dumps(fingerprint, sort_keys=True)
     return hashlib.sha256(payload.encode()).hexdigest()[:16]
+
+
+# Vendor-family granularity (convergence 2026-12-05, run 47520848407). The
+# equality matrix over every fail-closed dump ever produced by the fleet
+# (8 environments x 8 fixtures, scratchpad /tmp/opencode/sealconverge-
+# scratchpad.md) shows payload content-classes coincide exactly with vendor
+# families: all observed AMD SKUs compute byte-identical fixtures (across
+# AVX2 and AVX512 capability strings AND SKU generations), all observed Intel
+# SKUs agree with the primary seal, and the two classes differ on every
+# computed fixture. A family entry therefore licenses breadth the evidence
+# already proves — never tolerance: anything outside a licensed family, or
+# byte-different inside one, still fails closed with a payload dump.
+FAMILY_MATCH_FIELDS = (
+    "cpu_vendor",
+    "os_id",
+    "os_version_id",
+    "torch_cpu_capability",
+    "torch_version",
+)
+
+
+def cpu_vendor(cpu_model: str) -> str:
+    """Vendor family token derived from a /proc/cpuinfo model name.
+
+    One clean deterministic function, case-insensitive because the fleet
+    census contains the same Intel SKU reported both as "Intel(R) Xeon(R)..."
+    and "INTEL(R) XEON(R)...". A model naming neither vendor yields "OTHER",
+    which matches no licensed family and keeps the fail-closed posture.
+    """
+    upper = cpu_model.upper()
+    if "AMD" in upper:
+        return "AMD"
+    if "INTEL" in upper:
+        return "INTEL"
+    return "OTHER"
+
+
+def family_fingerprint(fingerprint: dict[str, str]) -> dict[str, str]:
+    """Family match key derived from a full environment fingerprint.
+
+    Replaces cpu_model with its derived cpu_vendor and keeps every dimension
+    on which the census observed class structure (OS image, torch CPU
+    capability, torch build). ``machine`` is absent: every census member is
+    x86_64, and any other architecture reports a cpu_vendor no licensed
+    family matches, so it fails closed rather than cross-locks.
+    """
+    match = {
+        key: value
+        for key, value in fingerprint.items()
+        if key in FAMILY_MATCH_FIELDS and key != "cpu_vendor"
+    }
+    match["cpu_vendor"] = cpu_vendor(fingerprint.get("cpu_model", "unknown"))
+    for key in FAMILY_MATCH_FIELDS:
+        match.setdefault(key, "unknown")
+    return match
+
+
+def family_id(fingerprint: dict[str, str]) -> str:
+    """Stable id for a family match key (``fam-`` prefix + sha256 prefix).
+
+    Accepts a full environment fingerprint (cpu_vendor derived) or a bare
+    match dict (registry entries), so a family id in MANIFEST.json is
+    re-derivable from its stored match fields and tamper-checkable.
+    """
+    if "cpu_model" in fingerprint:
+        match = family_fingerprint(fingerprint)
+    else:
+        match = {key: fingerprint.get(key, "unknown") for key in FAMILY_MATCH_FIELDS}
+    payload = json.dumps(match, sort_keys=True)
+    return "fam-" + hashlib.sha256(payload.encode()).hexdigest()[:16]
 
 
 def payload_dump(canonical: dict[str, Any]) -> str:
@@ -671,6 +751,11 @@ def main(argv: list[str] | None = None) -> int:
         },
         "primary_seal": primary_seal,
         "seals": seals,
+        # The family registry is pointer bookkeeping over committed seal
+        # content; regeneration never silently drops or rewrites it (a
+        # consolidation is its own recorded event, see the convergence note
+        # in the module docstring).
+        "families": previous.get("families", []),
         "regeneration_events": previous.get("regeneration_events", []) + events,
         "fixtures": fixtures if seal == primary_seal else previous.get("fixtures", []),
     }
