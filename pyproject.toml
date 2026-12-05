@@ -114,3 +114,7 @@ asyncio_mode = "auto"
 [tool.coverage.run]
 source = ["capture_proxy", "model_headroom", "sia"]
 omit = ["*/tests/*", "*/conftest.py"]
+
+[tool.coverage.report]
+# 90, not 92: the measured carrier floor is 92% and oscillates ±1pp on a threading-dependent branch, so the floor sits below the oscillation band and fires only on real regressions.
+fail_under = 90
