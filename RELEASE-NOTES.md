@@ -93,7 +93,7 @@ content below ships unchanged.*
 
 0.7.04 promotes the 0.7.0b3 release candidate. The open item at RC — **E-1**,
 the on-device CUDA confirmation of the sliced-path peak upper bound (gap-13) —
-closed post-RC at commit `749fa3e`: declared 4,194,304 B ≥ live CUDA transient
+closed post-RC at commit `749fa3e` (private lineage — see PUBLISH-RUNBOOK.md § 0.7.04 history): declared 4,194,304 B ≥ live CUDA transient
 2,097,152 B, CPU contrast leg exact against the declared upper bound, CONFIRMED
 on both legs, zero source changes. PEP 440 canonical: `0.7.04` publishes as
 `0.7.4`; the release tag is `v0.7.04`.

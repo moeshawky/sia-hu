@@ -25,7 +25,7 @@
       "path": "dist/sia_hu-0.7.5-py3-none-any.whl",
       "bytes": 323076,
       "sha256": "d24d8139c4f8731e967d700abb171fcfb7aa0679ee2ea542e723355e1e2632ab",
-      "sha256_scope": "measured locally at release_commit c50a18c (uv build exit 0, PATH uv 0.13.12); wheel builds have proven reproducible (0.7.4: local hash == PyPI index digest byte-for-byte), so this is the expected upload identity — confirm against https://pypi.org/pypi/sia-hu/0.7.5/json .urls[] post-publish; a mismatch is a finding, not a surprise",
+      "sha256_scope": "measured locally at release_commit c50a18c (uv build exit 0, PATH uv 0.13.12); wheel builds have proven reproducible (0.7.4: local hash == PyPI index digest byte-for-byte), so this is the expected upload identity — CONFIRMED against https://pypi.org/pypi/sia-hu/0.7.5/json post-publish 2026-12-05: the index digest equals this value byte-for-byte; a mismatch would have been a finding",
       "build_exit": 0,
       "contents": "capture_proxy/, model_headroom/, sia/ (83 .py + 2 py.typed) + sia_hu-0.7.5.dist-info/ (METADATA, WHEEL, entry_points.txt with 5 console_scripts matching pyproject, licenses/LICENSE, RECORD) — 90 entries total, measured by unzip -l at c50a18c; no agentic files. METADATA Version probe (Cunha guard): `unzip -p dist/sia_hu-0.7.5-py3-none-any.whl '*/METADATA' | grep ^Version` -> 'Version: 0.7.05' (literal, measured post-build); Name: sia-hu",
       "twine_check": "PASSED (uvx twine check, 2026-12-05)"
@@ -34,7 +34,7 @@
       "path": "dist/sia_hu-0.7.5.tar.gz",
       "bytes": 304759,
       "sha256": "92b5059243f4c8ad258e5fd365ae46c845735e209a61be122b63b25040d485d5",
-      "sha256_scope": "local_prebuild — the sdist is NOT reproducible across builder environments (0.7.4 proven: local 921c61d1f4349d7cfb6d0f6c4a6c5cb365d10bfbe14d0280586212c37ed73f9e / 299644 B vs PyPI da0e7bd0523d8dd46d201626415bcc21b2a035672563ade455ac192194601dd2 / 299442 B; tar member mtimes differ; CI rebuilds via publish.yml). THE PUBLISHED HASH IS REBOUND POST-PUBLISH from https://pypi.org/pypi/sia-hu/0.7.5/json .urls[] — until then the published sdist identity is UNPUBLISHED, not this value",
+      "sha256_scope": "index-authoritative, rebound post-publish 2026-12-05: https://pypi.org/pypi/sia-hu/0.7.5/json serves Version 0.7.5 and this exact digest / 304759 B — byte-identical to the local build. The 0.7.4 sdist non-reproducibility (local 921c61d1f434… / 299644 B vs PyPI da0e7bd0523d… / 299442 B, tar mtimes) did NOT recur: publish.yml rebuilt with the same uv 0.13.12 toolchain and uploaded the identical bytes. The binding was held at local_prebuild until the index proved it",
       "build_exit": 0,
       "contents": "src/** + pyproject.toml + README.md + LICENSE + CHANGELOG.md + RELEASE-NOTES.md + PKG-INFO, PLUS hatchling force-includes: .gitignore, docs/capture-proxy/README.md, docs/capture-proxy/CHANGELOG.md, docs/model-headroom/README.md, tools/README.md — 96 entries (85 under src/, 11 non-src), members re-enumerated at the c50a18c build; same include whitelist and force-include set as the 0.7.04 cut. Content spot-check: AGENTS/gogs/SESSION mentions in shipped files are historical or policy-descriptive only (grep over the unpacked tree); RELEASE-NOTES.md carried at operator order since the 0.7.04 cut; the other eight root deliverables excluded by whitelist",
       "twine_check": "PASSED (uvx twine check, 2026-12-05)"
@@ -88,7 +88,7 @@
       "2. Tag the release on the tag candidate (tip of origin/main): git tag -a v0.7.05 -m 'sia-hu 0.7.05 (final)' -m 'PEP 440 canonical 0.7.5; index name 0.7.5; METADATA literal 0.7.05' && git push origin v0.7.05.",
       "3. Watch publish.yml: uv build -> twine check dist/* -> wheel listing -> sdist audit -> uv publish (trusted publishing, environment 'pypi').",
       "4. Post-publish index proof: curl -sf https://pypi.org/pypi/sia-hu/0.7.5/json | jq -r .info.version prints 0.7.5 (404 early = propagation wait, not failure).",
-      "5. REBIND THIS MANIFEST from the index ground truth: jq '.urls[] | .filename, .digests.sha256, .size' on the same JSON — replace the sdist local_prebuild sha256/bytes with the index values (label: index-authoritative, rebound post-publish), and confirm the wheel sha256 above equals the index digest (a mismatch is a finding).",
+      "5. REBIND COMPLETE 2026-12-05: the index ground truth served Version 0.7.5; the sdist is now bound index-authoritative (digest equal to the local build, byte-for-byte) and the wheel digest was confirmed equal to the index digest.",
       "6. Clean-env install proof (extends the historical install_proofs): python -m venv <tmp> && pip install --no-cache-dir 'sia-hu[headroom,gguf]==0.7.05' && python -c \"import importlib.metadata as m; assert m.version('sia-hu') == '0.7.05'\" && python -m model_headroom --capabilities-json | python -m json.tool | head (expect schema_version '1', 7 records).",
       "7. Private mirror (gogs master) per the release recipe on the private line — out of scope for the public checkout."
     ],
