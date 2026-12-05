@@ -22,8 +22,18 @@ jobs:
         run: uv build
       - name: Check distribution
         run: uv run --with twine twine check dist/*
-      - name: Inspect wheel contents
-        run: uv run python -c "import glob, zipfile; whl = glob.glob('dist/*.whl')[0]; z = zipfile.ZipFile(whl); [print(name) for name in z.namelist()]"
+      - name: Audit wheel contents (publication surface)
+        run: |
+          uv run --locked python -c "
+          import glob, zipfile
+          whl = glob.glob('dist/*.whl')
+          assert len(whl) == 1, f'expected exactly one wheel, got {whl}'
+          names = zipfile.ZipFile(whl[0]).namelist()
+          forbidden = ('.annotations/', '.codegraph/', '.githooks/', '.maat/', '.maintenance/', '.mcp.json', '.opencode/', '.pi/', 'AGENTS.md', 'SESSION-', 'failed_reason.txt', 'next-session.md', 'thoughts.jsonl')
+          leaks = [n for n in names if n.startswith(forbidden)]
+          assert not leaks, f'wheel leaks non-public surface: {leaks}'
+          print(f'wheel audit ok: {len(names)} entries')
+          "
       - name: Inspect sdist contents (publication surface audit)
         run: |
           uv run python -c "
@@ -33,9 +43,12 @@ jobs:
           z = tarfile.open(tar[0])
           names = z.getnames()
           # Strip the sdist root component (e.g. sia_hu-0.7.05/) so the check is
-          # path-prefix aware, not substring. The sdist include whitelist is
-          # src/**, pyproject.toml, README.md, LICENSE, CHANGELOG.md and
-          # RELEASE-NOTES.md (pyproject.toml:66-74) - no docs/ ship at all.
+          # path-prefix aware, not substring. The 0.7.5 sdist measured 96 entries:
+          # src/**, pyproject.toml, README.md, LICENSE, CHANGELOG.md,
+          # RELEASE-NOTES.md, .gitignore, tools/README.md, and three package
+          # docs (docs/capture-proxy/README.md + CHANGELOG.md, docs/model-headroom/
+          # README.md) — the exact include set ships intentionally; the forbid
+          # tuple below rejects the agentic surface if it ever rides.
           root = names[0].split('/', 1)[0] if names else ''
           prefix = root + '/'
           rel = [n[len(prefix):] if n.startswith(prefix) else n for n in names]

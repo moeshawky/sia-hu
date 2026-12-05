@@ -34,10 +34,10 @@ jobs:
           root = /tmp/rclone-gdrive-dummy
           EOF
       - name: Lint
-        run: uv run ruff check .
+        run: uv run --locked ruff check .
       - name: Format check
-        run: uv run ruff format --check .
+        run: uv run --locked ruff format --check .
       - name: Type check
-        run: uv run mypy src/
+        run: uv run --locked mypy src/
       - name: Tests
-        run: uv run pytest -q
+        run: uv run --locked pytest -q

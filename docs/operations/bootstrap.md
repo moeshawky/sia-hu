@@ -30,7 +30,7 @@ the private tree; paths present in both must be byte-identical at sync time, and
 tree adds `AGENTS.md`, `.opencode/`, `.maat/`, `.codegraph/`, `.githooks/` plus its own
 `.gitignore`. The public `.gitignore` excludes the agentic paths at `.gitignore:66-78` (and
 `.githooks/` at `:42`, `.codegraph/` at `:45`); the published sdist whitelist is narrower still
-(`pyproject.toml:66-74`, no `docs/`). The sync mechanism clones the public repo to a temp
+(measured 0.7.5 sdist: `src/**`, the root docs set, `tools/README.md`, `.gitignore` and three package docs under `docs/` ride intentionally — see the `publish.yml` audit comments). The sync mechanism clones the public repo to a temp
 directory, then replaces `.git` and `.gitignore` — never a rebase, never a push of private
 history (private gate copy `/tmp/opencode/cigolden-sync/AGENTS.md:7-23`).
 
