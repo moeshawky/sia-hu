@@ -1,0 +1,510 @@
+"""WS-C W0 golden-lock fixture generator.
+
+Builds the eight deterministic golden fixtures of the WS-C design (§4.2) and
+serializes each through the report wire format. Goldens are generated at the
+golden base commit in a dedicated git worktree, never from a tree that already
+carries profile code (the Sable failure mode: self-fulfilling goldens).
+
+Provenance guards, both enforced at runtime:
+- the generator asserts ``model_headroom`` resolves inside the tree the
+  generator itself runs from (the worktree), aborting otherwise;
+- every fixture is built, run, and canonicalized TWICE; any byte difference
+  aborts the whole generation (determinism proof, design §4.2.4).
+
+Canonicalization (design OQ-8): floats rounded to 12 decimals; top-level
+``timestamp`` and per-signal ``duration_seconds`` dropped;
+``json.dumps(..., sort_keys=True, indent=2)``.
+
+The module is import-safe: importing it defines builders and helpers only;
+generation runs under ``main()``. The regression suite
+(``model_headroom/tests/test_profile_legacy_golden.py``) loads it via
+importlib to reuse the exact fixture builders and canonicalizer.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import platform
+import shutil
+import subprocess
+import sys
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+import torch
+
+from model_headroom.acquire.activations import FFNChannelStats
+from model_headroom.analysis.orchestrator import run_analysis
+from model_headroom.models.types import (
+    ExpertActivationData,
+    ExpertWeights,
+    GradientProvenance,
+    GradientWeightPair,
+    IsoFLOPPoint,
+    LossDataPoint,
+)
+from model_headroom.reporting.json_report import generate_json_report
+
+GENERATOR_VERSION = 1
+FLOAT_PLACES = 12
+
+MODEL_NAME = "golden-lock-test"
+MODEL_PATH = "/tmp/golden-lock-model"
+DATASET_HASH = "golden-lock-dataset-sha256-0dd5f99"
+
+# Frozen numeric field set of the golden contract (design §4.1, tier 1).
+FROZEN_TOP_LEVEL_FIELDS = (
+    "overall_headroom_score",
+    "decision_grade",
+    "recommendations",
+)
+FROZEN_METADATA_FIELDS = (
+    "evidence_state",
+    "composite_kind",
+    "composite_prior",
+    "composite_applicable_weight",
+    "composite_measured_weight",
+    "decision_grade_gaps",
+)
+
+
+def _matrix(rows: int, cols: int, *, phase: int = 0) -> torch.Tensor:
+    """Deterministic 2-D float32 pattern.
+
+    Pure integer-mod arithmetic mapped into [0.25, 0.75]: no RNG, no
+    transcendentals, so the same inputs produce byte-identical tensors on any
+    platform. Used for weights, gradients, and expert matrices alike.
+    """
+    i = torch.arange(rows, dtype=torch.float32).unsqueeze(1)
+    j = torch.arange(cols, dtype=torch.float32).unsqueeze(0)
+    pattern = ((i * 31 + j * 17 + phase * 7) % 101) / 101.0
+    return pattern * 0.5 + 0.25
+
+
+def _zero_matrix(rows: int, cols: int) -> torch.Tensor:
+    return torch.zeros(rows, cols, dtype=torch.float32)
+
+
+def _inf_matrix(rows: int, cols: int) -> torch.Tensor:
+    return torch.full((rows, cols), float("inf"), dtype=torch.float32)
+
+
+def _gradient_provenance() -> GradientProvenance:
+    # model_revision MUST equal MODEL_NAME: the decision-grade identity gate
+    # (scoring.py) rejects a provenance revision that names a different model.
+    return GradientProvenance(
+        model_revision=MODEL_NAME,
+        dataset_hash=DATASET_HASH,
+        dataset_type="golden-lock-synthetic",
+        token_count=1_000_000,
+        batch_count=100,
+        loss_function="cross_entropy",
+        source_type="measured",
+        verification_status="verified",
+    )
+
+
+def _common_kwargs() -> dict[str, Any]:
+    """Provenance stamps shared by every evidence-bearing fixture
+    (design §4.2.2: unstamped runs freeze a degenerate coverage-0.0 baseline)."""
+    return {
+        "model_name": MODEL_NAME,
+        "model_path": MODEL_PATH,
+        "architecture": "moe",
+        "device": "cpu",
+        "effective_rank_sampling_mode": "full_matrix",
+        "weight_pairs_source_type": "measured",
+        "weight_pairs_verification_status": "verified",
+        "gradient_provenance": _gradient_provenance(),
+    }
+
+
+def _channel_stats(layer_name: str, *, dead_channels: int) -> FFNChannelStats:
+    """Eight-channel stats; the first ``dead_channels`` channels are exactly
+    dead (max == 0 and min == 0), the rest carry deterministic activity."""
+    channels = 8
+    active = channels - dead_channels
+    idx = [float(i) for i in range(active)]
+    return FFNChannelStats(
+        layer_name=layer_name,
+        branch="down",
+        channels=channels,
+        tokens_observed=64,
+        rms=tuple([0.0] * dead_channels + [0.4 + 0.05 * v for v in idx]),
+        mean=tuple([0.0] * dead_channels + [0.02 * v - 0.05 for v in idx]),
+        abs_mean=tuple([0.0] * dead_channels + [0.3 + 0.04 * v for v in idx]),
+        nonzero_fraction=tuple([0.0] * dead_channels + [0.9] * active),
+        min=tuple([0.0] * dead_channels + [-0.5 - 0.03 * v for v in idx]),
+        max=tuple([0.0] * dead_channels + [0.6 + 0.03 * v for v in idx]),
+    )
+
+
+def _g1_full_evidence_moe() -> dict[str, Any]:
+    """All-computed path: every signal computed from measured, verified,
+    full-matrix evidence with complete gradient provenance."""
+    loss_curve = [
+        LossDataPoint(tokens_trained=100_000_000 * (k + 1), validation_loss=loss)
+        for k, loss in enumerate(
+            [3.0, 2.4, 1.9, 1.5, 1.2, 1.0, 0.9, 0.8998, 0.8997, 0.8996]
+        )
+    ]
+    isoflop_points = [
+        IsoFLOPPoint(compute_flops=1e18, model_params=10_000_000, measured_loss=2.0),
+        IsoFLOPPoint(compute_flops=1e19, model_params=100_000_000, measured_loss=1.5),
+        IsoFLOPPoint(compute_flops=1e20, model_params=1_000_000_000, measured_loss=1.2),
+        IsoFLOPPoint(
+            compute_flops=1e21, model_params=10_000_000_000, measured_loss=1.0
+        ),
+    ]
+    weight_pairs = [
+        GradientWeightPair(
+            gradient=_matrix(16, 16, phase=k) * 0.01 * (k + 1),
+            weight=_matrix(16, 16, phase=k + 100),
+            layer_name=f"layer_{k}",
+        )
+        for k in range(5)
+    ]
+    return {
+        **_common_kwargs(),
+        "loss_curve": loss_curve,
+        "isoflop_points": isoflop_points,
+        "weight_pairs": weight_pairs,
+        "mlp_channel_stats": [
+            _channel_stats("layers.0.mlp", dead_channels=2),
+            _channel_stats("layers.1.mlp", dead_channels=1),
+        ],
+        "mlp_source_type": "measured",
+        "mlp_verification_status": "verified",
+        "training_source_type": "measured",
+        "training_verification_status": "verified",
+        "activation_data": ExpertActivationData(
+            metadata={
+                "num_experts": 4,
+                "num_experts_architectural": 4,
+                "num_layers": 1,
+            },
+            layers={"0": {"0": 25, "1": 25, "2": 25, "3": 25}},
+        ),
+        "expert_weight_sets": [
+            ExpertWeights(
+                expert_weights=[_matrix(32, 64, phase=p) for p in (0, 37, 74)],
+                layer_name="layer_0",
+            )
+        ],
+    }
+
+
+def _g2_weights_only() -> dict[str, Any]:
+    """Weight pairs without gradients: R-04 no_gradient arm, R-03 computed."""
+    weight_pairs = [
+        GradientWeightPair(
+            gradient=None,
+            weight=_matrix(16, 16, phase=k + 100),
+            layer_name=f"layer_{k}",
+        )
+        for k in range(3)
+    ]
+    return {**_common_kwargs(), "weight_pairs": weight_pairs}
+
+
+def _g3_all_measured_zero() -> dict[str, Any]:
+    """The F3 case: every gradient measured and exactly zero. R-04 status is
+    measured_zero on every layer; today the composite treats it as neutral and
+    coverage stays 0.0 — the golden freezes that baseline."""
+    weight_pairs = [
+        GradientWeightPair(
+            gradient=_zero_matrix(16, 16),
+            weight=_matrix(16, 16, phase=k + 100),
+            layer_name=f"layer_{k}",
+        )
+        for k in range(4)
+    ]
+    return {**_common_kwargs(), "weight_pairs": weight_pairs}
+
+
+def _g4_mixed_zero() -> dict[str, Any]:
+    """Composition-asymmetry case: one measured-zero layer among three finite
+    ones. Zeros already count here (is_high_pressure=False passes the
+    ``is not None`` filter) — the golden freezes that arithmetic."""
+    weight_pairs = [
+        GradientWeightPair(
+            gradient=_zero_matrix(16, 16)
+            if k == 0
+            else _matrix(16, 16, phase=k) * 0.02,
+            weight=_matrix(16, 16, phase=k + 100),
+            layer_name=f"layer_{k}",
+        )
+        for k in range(4)
+    ]
+    return {**_common_kwargs(), "weight_pairs": weight_pairs}
+
+
+def _g5_dense() -> dict[str, Any]:
+    """Dense architecture: R-06/R-07 take the single_expert exclusion arm."""
+    weight_pairs = [
+        GradientWeightPair(
+            gradient=_matrix(16, 16, phase=k) * 0.02,
+            weight=_matrix(16, 16, phase=k + 100),
+            layer_name=f"layer_{k}",
+        )
+        for k in range(2)
+    ]
+    return {**_common_kwargs(), "architecture": "dense", "weight_pairs": weight_pairs}
+
+
+def _g6_empty() -> dict[str, Any]:
+    """No evidence at all: all seven signals skipped, insufficient_evidence."""
+    return {
+        "model_name": MODEL_NAME,
+        "model_path": MODEL_PATH,
+        "architecture": "moe",
+        "device": "cpu",
+    }
+
+
+def _g7_invalid_arms() -> dict[str, Any]:
+    """Three unusable arms in one signal: nonfinite gradient, zero weight,
+    missing gradient. Distinct element statuses promote to SignalResult
+    status 'error' (orchestrator list-promotion rule)."""
+    weight_pairs = [
+        GradientWeightPair(
+            gradient=_inf_matrix(16, 16),
+            weight=_matrix(16, 16, phase=100),
+            layer_name="layer_inf",
+        ),
+        GradientWeightPair(
+            gradient=_matrix(16, 16, phase=3) * 0.02,
+            weight=_zero_matrix(16, 16),
+            layer_name="layer_zero_weight",
+        ),
+        GradientWeightPair(
+            gradient=None,
+            weight=_matrix(16, 16, phase=102),
+            layer_name="layer_no_gradient",
+        ),
+    ]
+    return {**_common_kwargs(), "weight_pairs": weight_pairs}
+
+
+def _g8_synthetics_source() -> dict[str, Any]:
+    """Synthetic, unverified weight pairs with no gradient provenance: the
+    unverified-computed gap path plus the gradient-provenance-incomplete gap."""
+    weight_pairs = [
+        GradientWeightPair(
+            gradient=_matrix(16, 16, phase=k) * 0.02,
+            weight=_matrix(16, 16, phase=k + 100),
+            layer_name=f"layer_{k}",
+        )
+        for k in range(2)
+    ]
+    kwargs = _common_kwargs()
+    kwargs.pop("gradient_provenance")
+    kwargs["weight_pairs_source_type"] = "synthetic"
+    kwargs["weight_pairs_verification_status"] = "unverified"
+    return {**kwargs, "weight_pairs": weight_pairs}
+
+
+FIXTURE_BUILDERS: dict[str, Callable[[], dict[str, Any]]] = {
+    "G1": _g1_full_evidence_moe,
+    "G2": _g2_weights_only,
+    "G3": _g3_all_measured_zero,
+    "G4": _g4_mixed_zero,
+    "G5": _g5_dense,
+    "G6": _g6_empty,
+    "G7": _g7_invalid_arms,
+    "G8": _g8_synthetics_source,
+}
+
+FIXTURE_FILENAMES: dict[str, str] = {
+    "G1": "G1_full_evidence_moe.golden.json",
+    "G2": "G2_weights_only.golden.json",
+    "G3": "G3_all_measured_zero.golden.json",
+    "G4": "G4_mixed_zero.golden.json",
+    "G5": "G5_dense.golden.json",
+    "G6": "G6_empty.golden.json",
+    "G7": "G7_invalid_arms.golden.json",
+    "G8": "G8_synthetic_source.golden.json",
+}
+
+FIXTURE_DESCRIPTIONS: dict[str, str] = {
+    "G1": "all-computed MoE path: loss+isoFLOP+weight pairs+channel stats+routing+experts",
+    "G2": "weight pairs without gradients: R-04 no_gradient arm",
+    "G3": "all measured_zero gradients (F3 case): R-04 status measured_zero",
+    "G4": "mixed zero+finite gradients: R-04 computed with zeros participating",
+    "G5": "dense architecture: R-06/R-07 single_expert exclusion arms",
+    "G6": "no evidence: all signals skipped, insufficient_evidence",
+    "G7": "invalid arms: inf gradient + zero weight + missing gradient",
+    "G8": "synthetic unverified source without gradient provenance: gap paths",
+}
+
+
+def build_fixture_kwargs(name: str) -> dict[str, Any]:
+    """Return a fresh kwargs dict for one fixture (public for the suite)."""
+    try:
+        builder = FIXTURE_BUILDERS[name]
+    except KeyError:
+        msg = f"unknown fixture {name!r}; valid: {sorted(FIXTURE_BUILDERS)}"
+        raise ValueError(msg) from None
+    return builder()
+
+
+def golden_filename(name: str) -> str:
+    try:
+        return FIXTURE_FILENAMES[name]
+    except KeyError:
+        msg = f"unknown fixture {name!r}; valid: {sorted(FIXTURE_FILENAMES)}"
+        raise ValueError(msg) from None
+
+
+def _canonical_floats(obj: Any) -> Any:
+    if isinstance(obj, float):
+        return round(obj, FLOAT_PLACES)
+    if isinstance(obj, dict):
+        return {key: _canonical_floats(value) for key, value in obj.items()}
+    if isinstance(obj, list):
+        return [_canonical_floats(value) for value in obj]
+    return obj
+
+
+def report_to_golden_dict(report: Any) -> dict[str, Any]:
+    """Canonical wire dict of a report: timestamp and duration_seconds dropped,
+    floats rounded to FLOAT_PLACES. Deterministic given the report."""
+    wire: dict[str, Any] = json.loads(generate_json_report(report))
+    wire.pop("timestamp", None)
+    for signal in wire.get("signals", []):
+        signal.pop("duration_seconds", None)
+    return _canonical_floats(wire)
+
+
+def run_fixture_canonical(name: str, **overrides: Any) -> dict[str, Any]:
+    """Build, run, and canonicalize one fixture. Public for the suite."""
+    kwargs = build_fixture_kwargs(name)
+    kwargs.update(overrides)
+    report = run_analysis(**kwargs)
+    return report_to_golden_dict(report)
+
+
+def _serialize_golden(golden: dict[str, Any]) -> str:
+    return json.dumps(golden, sort_keys=True, indent=2) + "\n"
+
+
+def _assert_worktree_provenance() -> tuple[Path, str]:
+    """Prove the code under generation is the tree this script runs from.
+
+    The generator is executed inside the golden worktree with PYTHONPATH set
+    to that worktree's src/. If model_headroom resolves anywhere else (e.g.
+    the editable-install main tree), the goldens would carry foreign provenance
+    — abort rather than stamp a lie into the MANIFEST.
+
+    Returns (repo_root, resolved model_headroom __file__).
+    """
+    import model_headroom
+
+    repo_root = Path(__file__).resolve().parents[3]
+    resolved = Path(model_headroom.__file__).resolve()
+    expected_src = repo_root / "src"
+    if expected_src not in resolved.parents:
+        msg = (
+            f"model_headroom resolved to {resolved}, which is not under the "
+            f"generator's own tree ({expected_src}); refusing to generate "
+            "goldens with foreign provenance"
+        )
+        raise SystemExit(msg)
+    return repo_root, str(resolved)
+
+
+def _git_head(repo_root: Path) -> str:
+    git_bin = shutil.which("git")
+    if git_bin is None:
+        msg = f"git not found on PATH; cannot stamp golden provenance for {repo_root}"
+        raise SystemExit(msg)
+    result = subprocess.run(
+        [git_bin, "-C", str(repo_root), "rev-parse", "HEAD"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if result.returncode != 0:
+        msg = f"git rev-parse failed in {repo_root}: {result.stderr.strip()}"
+        raise SystemExit(msg)
+    return result.stdout.strip()
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Generate WS-C golden fixtures")
+    parser.add_argument(
+        "--out",
+        default=str(Path(__file__).resolve().parent),
+        help="Output directory for golden files and MANIFEST.json",
+    )
+    args = parser.parse_args(argv)
+
+    repo_root, resolved_model_headroom = _assert_worktree_provenance()
+    head_sha = _git_head(repo_root)
+    out_dir = Path(args.out)
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    fixtures: list[dict[str, Any]] = []
+    for name, filename in FIXTURE_FILENAMES.items():
+        first = _serialize_golden(run_fixture_canonical(name))
+        second = _serialize_golden(run_fixture_canonical(name))
+        if first != second:
+            msg = (
+                f"fixture {name} is non-deterministic: two runs differ; "
+                "aborting generation (design §4.2.4 determinism proof)"
+            )
+            raise SystemExit(msg)
+        (out_dir / filename).write_text(first)
+        fixtures.append(
+            {
+                "name": name,
+                "file": filename,
+                "sha256": hashlib.sha256(first.encode()).hexdigest(),
+                "description": FIXTURE_DESCRIPTIONS[name],
+            }
+        )
+
+    manifest: dict[str, Any] = {
+        "golden_base_commit": head_sha,
+        "golden_base_commit_short": head_sha[:7],
+        "generated_at": datetime.now(UTC).isoformat(),
+        "generator_version": GENERATOR_VERSION,
+        "generator": {
+            "executable": sys.executable,
+            "script": str(Path(__file__).resolve()),
+            "args": sys.argv[1:],
+            "cwd": str(Path.cwd()),
+            "command": " ".join(
+                [sys.executable, str(Path(__file__).resolve()), *sys.argv[1:]]
+            ),
+            "worktree_repo_root": str(repo_root),
+            "resolved_model_headroom": resolved_model_headroom,
+        },
+        "environment": {
+            "python": platform.python_version(),
+            "torch": torch.__version__,
+            "platform": platform.platform(),
+            "verify_env": "/opt/dlami/nvme/sia-hu-verify",
+        },
+        "canonicalization": {
+            "float_places": FLOAT_PLACES,
+            "dropped_keys": ["timestamp", "duration_seconds"],
+            "serialization": "json.dumps(sort_keys=True, indent=2)",
+        },
+        "fixtures": fixtures,
+    }
+    (out_dir / "MANIFEST.json").write_text(
+        json.dumps(manifest, sort_keys=True, indent=2) + "\n"
+    )
+    print(f"generated {len(fixtures)} golden fixtures at {head_sha[:7]} -> {out_dir}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

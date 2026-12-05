@@ -88,6 +88,21 @@ def test_rclone_opts_shlex_split() -> None:
     assert argv[fast_idx + 1] == "--checksum"
 
 
+def test_rclone_opts_shlex_preserves_quoted_value() -> None:
+    """Discriminates shlex.split from str.split: a quoted value with a space must
+    stay a single token. str.split() would break it into multiple tokens (C-20)."""
+    settings = {
+        "sync_rclone_binary": "rclone",
+        "sync_cmd": "copy",
+        "sync_min_age": "0",
+        "sync_rclone_opts": '--checksum "value with space"',
+        "sync_dry_run": False,
+    }
+    argv = build_rclone_argv(settings, "/src", "gdrive:captures/id")
+    cs_idx = argv.index("--checksum")
+    assert argv[cs_idx + 1] == "value with space"
+
+
 def test_extra_rclone_opts_in_argv(tmp_path: Path) -> None:
     """Extra rclone opts appear in the argv after min-age."""
     binary = tmp_path / "rclone"

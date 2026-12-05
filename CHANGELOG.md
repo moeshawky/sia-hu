@@ -5,6 +5,92 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.04] - 2026-12-05
+
+Promote the 0.7.0b3 release candidate to final; no contract changes since the
+RC. E-1 on-device CUDA confirmation closed gap-13 post-RC (commit `749fa3e`):
+the sliced-path peak upper bound was measured on a real CUDA device — declared
+4,194,304 B >= live CUDA transient, CPU contrast leg tight, CONFIRMED on both
+legs, zero source changes. PEP 440 canonical: 0.7.4; tag v0.7.04.
+
+## [0.7.0b3] - 2026-12-05
+
+Release-candidate prerelease. Everything since 0.7.0b2 lands here. The scoring-
+contract churn in this range is soaked as a prerelease, not shipped as final;
+0.7.0b2 remains on PyPI and this version supersedes it.
+
+### Added
+- WS-C measurement profiles (static, activity, optimization, paired, historical):
+  additive scoring views behind `--profile` / `--intervention-record`, conditional
+  JSON keys `measurement_profile` / `profile_view`, and always-emitted
+  `measured_zero` disclosures under the frozen legacy default. The legacy composite
+  stays byte-identical (golden lock generated at `0dd5f99`; the profile-isolation
+  suite carries its own falsifiability control).
+- Capability registry (`--capabilities` / `--capabilities-json`): five statuses
+  {VERIFIED, AVAILABLE_BUT_UNTESTED, UNSUPPORTED, BLOCKED, UNAVAILABLE}, retention
+  tiers L0/L1/L2, and a structural guarantee that a VERIFIED record carries an
+  executed-proof pointer. Two VERIFIED paths recorded at commit time: instrumented
+  forward capture and offline evidence-bundle import.
+- Evidence interop on existing contracts: `EvidenceBundle.to_dict` / `from_dict`
+  with a schema-version guard, additive `evidence_class` (A/B/C1-C4), `mechanism`,
+  and `backend_version` provenance fields, and `UnserializablePayloadError`
+  replacing silent `repr` persistence. Probe-originated evidence claiming
+  `exact_checkpoint` is rejected.
+- Bounded weight sampling with a declarable peak: row-index-first `get_slice`
+  reads, frozen `WeightSamplingRecord` declaring population, method, sample size,
+  and `peak_bytes` (source `"declared"`), and an honest full-dequantization peak
+  declaration on the GGUF path. The bounded path's deliverable is contractual
+  boundedness plus honest peak declaration — no measured RSS win is claimed,
+  because safetensors `get_tensor` is lazy-mmap.
+- Single-source version resolution: both packages resolve `software_version` from
+  the installed `sia-hu` distribution metadata with an explicit fallback-provenance
+  flag, recorded in evidence-store artifacts; a fallback stamp can no longer
+  masquerade as metadata identity.
+- Golden regression lock: eight fixtures, three-tier suite (byte identity /
+  additive-key allowlist / profile isolation) with an in-suite perturbation control.
+- SGLang launch wrapper `scripts/serve_with_refusal.py` with a pre-capture refusal
+  hook; fused-writer output widths resolve in refusal preflight.
+
+### Changed
+- Gradient signals (R-04/R-08/R-09) carry a five-state evidence taxonomy:
+  `measured_zero` / `invalid_evidence` / `no_gradient` arms on the frozen contracts.
+  All-zero gradients are measured zeros, not absent evidence; nonfinite inputs are
+  guarded before scoring. Tests that asserted the old zero-collapse behavior were
+  replaced because they encoded the defect, not the contract.
+- `SignalResult.status` gains the additive 13th arm `measured_zero`; no existing
+  status value is renamed or removed.
+- Paired verdict integrity: direction-oriented per-key aggregation, conservative
+  rollup (units never averaged across), epsilon noise band, symmetric SUPPORTED and
+  REFUTED gating, `INCONCLUSIVE` on unknown metric direction, `coverage_gap`
+  disclosure, comparisons blocked on missing fingerprint/checkpoint/coverage.
+  Migration note: decision-grade runs that previously reported SUPPORTED may now
+  report INCONCLUSIVE — the old verdict counted rounding noise and mixed-direction
+  aggregation as evidence.
+- `observations["training_mode"]` is renamed to `observations["phase_mode"]`: a
+  phase label for the most recent governed measurement phase, not a model-mode claim.
+- Registry-resolved `metric_direction` states the sole resolved polarity or `None`
+  (previously a hardcoded `lower_is_better` fallback that could contradict the verdict).
+- Carrier `gradient_status` validates against the vocabulary: unknown values load as
+  `None` and `gradient_status_raw` retains the original text; non-string values are
+  unknown values, never a crash.
+- GGUF sampling-input truthfulness: a missing file raises `file_not_found`, an
+  unparseable file propagates `invalid_gguf`, a valid file without the tensor
+  returns `[]` (the CLI projection-fallback path is preserved).
+
+### Fixed
+- All-zero R-08 batch sets report `measured_zero` (a 0/0 cosine is no longer
+  laundered as measured orthogonality); zero-norm pair exclusions are counted.
+- Bounded and fallback sampling paths share the RNG draw, so per-seed sample rows
+  are identical across paths (probe: sample sha256 identical across bounded,
+  fallback, and records-sibling paths at 4096x4096 f32, 8 rows, seed 42).
+- `ProbeBudget` docstrings now name exactly which bounds are enforced; declared-
+  but-unenforced budgets are labeled as declared.
+
+### Removed
+- The stale nested `capture-proxy/` tree is fully untracked; the carrier's live
+  test suite lives in the root `tests/` tree, so the root `testpaths` covers both
+  packages' suites from the repo root.
+
 ## [0.7.0b2] - 2026-11-23
 
 ### Fixed

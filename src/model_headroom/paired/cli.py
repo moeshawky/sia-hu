@@ -18,6 +18,7 @@ from model_headroom.paired.schema import SCHEMA_VERSION, MeasurementDocument
 if TYPE_CHECKING:
     from model_headroom.analysis.intervention_record import InterventionRecord
     from model_headroom.paired.compare import ComparisonReport
+    from model_headroom.paired.decision import RecoveryDecision
 
 _STRATEGIES: tuple[str, ...] = (
     "continuous_parameters_frozen_codes",
@@ -138,12 +139,32 @@ def _parse_held_out_keys(value: str | None) -> list[str]:
 
 
 def _rebuild(cls: type[Any], data: dict[str, object]) -> Any:
-    fields = {field.name for field in dataclasses.fields(cls)}
-    missing = sorted(fields - set(data))
+    all_fields = dataclasses.fields(cls)
+    names = {field.name for field in all_fields}
+    required = {
+        field.name
+        for field in all_fields
+        if field.default is dataclasses.MISSING
+        and field.default_factory is dataclasses.MISSING
+    }
+    missing = sorted(required - set(data))
     if missing:
         msg = f"{cls.__name__} is missing fields: " + ", ".join(missing)
         raise ValueError(msg)
-    return cls(**{key: value for key, value in data.items() if key in fields})
+    return cls(**{key: value for key, value in data.items() if key in names})
+
+
+def _rebuild_entity(cls: type[Any], data: dict[str, object], entity: str) -> Any:
+    """Rebuild one dataclass entity, surfacing the entity name on failure.
+
+    Wraps :func:`_rebuild` so a TypeError/KeyError/ValueError/AttributeError
+    reports *which* entity (e.g. ``layers[2]`` or ``gradients``) and which
+    field failed, instead of a bare exception that masks the failing field.
+    """
+    try:
+        return _rebuild(cls, data)
+    except (TypeError, KeyError, ValueError, AttributeError) as exc:
+        raise ValueError(f"{entity}: {type(exc).__name__}: {exc}") from exc
 
 
 def _load_comparison(path: str) -> ComparisonReport | None:
@@ -179,20 +200,23 @@ def _load_comparison(path: str) -> ComparisonReport | None:
         )
         return None
     try:
+        layer_list = _as_list(data.get("layers"), "layers")
         layers = tuple(
-            _rebuild(LayerComparison, layer)
-            for layer in _as_list(data.get("layers"), "layers")
+            _rebuild_entity(LayerComparison, layer, f"layers[{i}]")
+            for i, layer in enumerate(layer_list)
         )
+        module_list = _as_list(data.get("modules"), "modules")
         modules = tuple(
-            _rebuild(ModuleComparison, module)
-            for module in _as_list(data.get("modules"), "modules")
+            _rebuild_entity(ModuleComparison, module, f"modules[{i}]")
+            for i, module in enumerate(module_list)
         )
+        outlier_list = _as_list(data.get("outliers"), "outliers")
         outliers = tuple(
-            _rebuild(ActivationOutlierReport, outlier)
-            for outlier in _as_list(data.get("outliers"), "outliers")
+            _rebuild_entity(ActivationOutlierReport, outlier, f"outliers[{i}]")
+            for i, outlier in enumerate(outlier_list)
         )
         gradients = (
-            _rebuild(GradientComparison, data["gradients"])
+            _rebuild_entity(GradientComparison, data["gradients"], "gradients")
             if data.get("gradients") is not None
             else None
         )
@@ -201,7 +225,9 @@ def _load_comparison(path: str) -> ComparisonReport | None:
         payload["modules"] = modules
         payload["outliers"] = outliers
         payload["gradients"] = gradients
-        return cast("ComparisonReport", _rebuild(ComparisonReport, payload))
+        return cast(
+            "ComparisonReport", _rebuild_entity(ComparisonReport, payload, "comparison")
+        )
     except (TypeError, KeyError, ValueError, AttributeError) as exc:
         _error(
             f"{type(exc).__name__}: {exc}",
@@ -254,6 +280,7 @@ def _with_coverage(
             measured_layer_count=0,
             comparable_layer_count=0,
             warnings=(),
+            decision_grade=True,
         )
     return dataclasses.replace(comparison, coverage=coverage)
 
@@ -317,13 +344,40 @@ def _build_record(args: argparse.Namespace) -> InterventionRecord | None:
     )
 
 
+def _decision_parameters(decision: RecoveryDecision) -> dict[str, Any]:
+    """Sampling/decision parameters carried into the evidence store index entry.
+
+    The thresholds are the declared tolerances the verdict engine ran under;
+    held-out keys, coverage, and metric directions are read back from the
+    decision payload itself, so the recorded parameters are exactly the ones
+    that produced the verdict.
+    """
+    from model_headroom.paired.decision import ABS_TOL, COVERAGE_THRESHOLD, REL_TOL
+
+    strategies = decision.strategies
+    held_out = sorted({key for ev in strategies for key in ev.held_out_keys})
+    coverages = sorted({ev.coverage for ev in strategies if ev.coverage is not None})
+    directions = sorted(
+        {ev.metric_direction for ev in strategies if ev.metric_direction is not None}
+    )
+    return {
+        "thresholds": {
+            "coverage_threshold": COVERAGE_THRESHOLD,
+            "abs_tol": ABS_TOL,
+            "rel_tol": REL_TOL,
+        },
+        "held_out_keys": held_out,
+        "coverage": coverages[0] if len(coverages) == 1 else (coverages or None),
+        "metric_directions": directions,
+    }
+
+
 def _decide_main(args: argparse.Namespace) -> int:
     from model_headroom.analysis.evidence_store import EvidenceStore
     from model_headroom.paired.decision import (
         RecoveryDecision,
         decide,
         evaluate_strategy,
-        persist_decision,
     )
 
     try:
@@ -394,7 +448,11 @@ def _decide_main(args: argparse.Namespace) -> int:
     if args.store is not None:
         try:
             store = EvidenceStore(args.store)
-            artifact = persist_decision(decision, store)
+            artifact = store.store(
+                artifact_type="paired_recovery_decision",
+                content=dataclasses.asdict(decision),
+                parameters=_decision_parameters(decision),
+            )
         except OSError as exc:
             _error(
                 f"cannot write evidence store {args.store}: {exc}",

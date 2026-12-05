@@ -7,11 +7,13 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import math
 import os
 import re
 import shlex
 import subprocess
 import threading
+import time
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, ClassVar
@@ -52,6 +54,8 @@ class RuntimeSnapshot:
 
     _cache: ClassVar[dict[tuple[str, str], RuntimeSnapshot]] = {}
     _cache_lock: ClassVar[threading.Lock] = threading.Lock()
+    _cache_built_at: ClassVar[dict[tuple[str, str], float]] = {}
+    _CACHE_TTL_SECONDS: ClassVar[float] = 300.0
 
     @classmethod
     def get(
@@ -65,7 +69,9 @@ class RuntimeSnapshot:
 
         Builds and caches on first call; ``force=True`` rebuilds and replaces
         the cache entry. A lock serializes construction so concurrent requests
-        never run the advisory subprocesses more than once per key.
+        never run the advisory subprocesses more than once per key. Cache
+        entries expire after ``_CACHE_TTL_SECONDS`` so a long-running proxy
+        rebuilds periodically instead of returning a stale snapshot forever.
 
         Args:
             capture_base_path: Root capture directory (cache key component).
@@ -82,10 +88,16 @@ class RuntimeSnapshot:
             with cls._cache_lock:
                 cached = cls._cache.get(key)
                 if cached is not None:
-                    return cached
+                    built_at = cls._cache_built_at.get(key)
+                    if (
+                        built_at is not None
+                        and time.time() - built_at < cls._CACHE_TTL_SECONDS
+                    ):
+                        return cached
         with cls._cache_lock:
             snapshot = cls(capture_base_path, backend)
             cls._cache[key] = snapshot
+            cls._cache_built_at[key] = time.time()
             return snapshot
 
     def __init__(self, capture_base_path: str, backend: str = "llamacpp") -> None:
@@ -116,9 +128,10 @@ class RuntimeSnapshot:
         ``{"type": "refusal_ablation", "artifact_sha256": ..., "lambda": 1.0,
         "fold_mode": "mean", "capture_width": 10240, "stream_count": 4,
         "hook_record_ref": ...}``) through ``SIA_REFUSAL_INTERVENTION_JSON``.
-        The proxy records it verbatim — never derives or validates it — so
-        capture rows stay distinguishable control vs. ablated from the corpus
-        alone.
+        The proxy records it verbatim — never derives it — and validates the
+        ``lambda`` field only (finite number); an invalid lambda strips the
+        record so mislabeled arms cannot reach the corpus. Cross-validation
+        against the installed ablation lives upstream, not at the proxy layer.
 
         Returns:
             dict | None: Parsed record, or None when unset/blank/malformed.
@@ -140,6 +153,18 @@ class RuntimeSnapshot:
             _logger.warning(
                 "SIA_REFUSAL_INTERVENTION_JSON is not a JSON object; "
                 "captures will carry no intervention record"
+            )
+            return None
+        lam = parsed.get("lambda")
+        if lam is not None and (
+            not isinstance(lam, (int, float))
+            or isinstance(lam, bool)
+            or not math.isfinite(lam)
+        ):
+            _logger.warning(
+                "SIA_REFUSAL_INTERVENTION_JSON lambda is not a finite "
+                "number (%r); intervention record dropped",
+                lam,
             )
             return None
         return parsed

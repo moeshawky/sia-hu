@@ -307,3 +307,90 @@ def test_lstsq_objective_matches_its_analytic_solution() -> None:
 def test_architecture_maps_cover_ticket_model_class() -> None:
     assert "qwen4_exp" in ARCHITECTURE_TARGET_MAPS
     assert "linear_attn" in ARCHITECTURE_TARGET_MAPS["qwen4_exp"]
+
+
+def test_architecture_maps_qwen4_exp_text_shares_qwen4_exp_targets() -> None:
+    assert (
+        ARCHITECTURE_TARGET_MAPS["qwen4_exp_text"]
+        == ARCHITECTURE_TARGET_MAPS["qwen4_exp"]
+    )
+
+
+def test_find_residual_writers_auto_resolves_qwen4_exp_text() -> None:
+    model = type("Qwen4ExpTextForCausalLM", (_TinyModel,), {})()
+    writers = find_residual_writers(model, ["auto"])
+    assert [name for name, _ in writers] == ["mlp.down_proj", "self_attn.o_proj"]
+
+
+class _ParallelWriter(nn.Module):
+    def __init__(self, width: int) -> None:
+        super().__init__()
+        self.output_size = width
+
+
+class _Conv1dWriter(nn.Module):
+    def __init__(self, width: int) -> None:
+        super().__init__()
+        self.hidden_size = width
+        self.conv1d_weight = nn.Parameter(torch.empty(8192, 1, 4))
+
+
+class _GateUpMLP(nn.Module):
+    def __init__(self, hidden: int, intermediate: int) -> None:
+        super().__init__()
+        self.gate_up_proj = nn.Parameter(torch.empty(2 * intermediate, hidden))
+        self.down_proj = _ParallelWriter(hidden)
+
+
+class _ExpertStack(nn.Module):
+    def __init__(self, hidden: int, num_experts: int, intermediate: int) -> None:
+        super().__init__()
+        self.hidden_size = hidden
+        self.w13_weight = nn.Parameter(
+            torch.empty(num_experts, 2 * intermediate, hidden)
+        )
+
+
+class _WideStream(nn.Module):
+    def __init__(self) -> None:
+        super().__init__()
+        self.linear_attn = nn.Module()
+        self.linear_attn.conv1d_weight = nn.Parameter(torch.empty(8192, 1, 4))
+
+
+class _WideWriterModel(nn.Module):
+    def __init__(self) -> None:
+        super().__init__()
+        self.mlp = nn.Module()
+        self.mlp.down_proj = _WideStream()
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return x
+
+
+def test_writer_output_width_resolves_conv1d_first_writer() -> None:
+    module = _Conv1dWriter(2048)
+    assert next(iter(module.parameters())).shape == (8192, 1, 4)
+    assert writer_output_width(module) == 2048
+
+
+def test_writer_output_width_resolves_gate_up_concat_writer() -> None:
+    module = _GateUpMLP(2048, 512)
+    assert next(iter(module.parameters())).shape == (1024, 2048)
+    assert writer_output_width(module) == 2048
+
+
+def test_writer_output_width_resolves_expert_stack_writer() -> None:
+    module = _ExpertStack(2048, 256, 512)
+    assert next(iter(module.parameters())).shape == (256, 1024, 2048)
+    assert writer_output_width(module) == 2048
+
+
+def test_writer_output_width_keeps_genuinely_wide_stream() -> None:
+    assert writer_output_width(_WideStream()) == 8192
+
+
+def test_validate_install_still_refuses_genuinely_wide_writer() -> None:
+    artifact = RefusalArtifact(direction=torch.zeros(2048))
+    with pytest.raises(ValueError, match="8192"):
+        validate_install(_WideWriterModel(), artifact)

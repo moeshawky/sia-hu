@@ -19,9 +19,15 @@ if TYPE_CHECKING:
 
     import torch
 
-from model_headroom.acquire.probes import ProbeResult, ProbeSpec
+from model_headroom.acquire.probes import (
+    BudgetTracker,
+    ProbeResult,
+    ProbeSpec,
+    ProbeStatus,
+    _set_seed,
+)
 
-GradientSource = Literal["backward", "autograd", "finite_difference", "none"]
+GradientSource = Literal["backward", "none"]
 
 
 @dataclass(frozen=True)
@@ -37,6 +43,30 @@ class GradientMeasurement:
 
 
 @dataclass(frozen=True)
+class ParameterUpdate:
+    """One parameter's measured update across the optimization run.
+
+    ``displacement_norm`` is the norm of the actual delta ``W_after - W_before``,
+    which ``after_norm - before_norm`` does not equal in general.
+    """
+
+    parameter_name: str
+    before_norm: float
+    after_norm: float
+    displacement_norm: float
+
+
+@dataclass(frozen=True)
+class StepGradientSummary:
+    """Cheap per-step gradient summary retained across the run."""
+
+    step: int
+    grad_norm_sum: float
+    grad_norm_max: float
+    finite: bool
+
+
+@dataclass(frozen=True)
 class OptimizationProbeResult:
     """Outcome of one optimization probe."""
 
@@ -45,6 +75,8 @@ class OptimizationProbeResult:
     parameter_updates: tuple[
         tuple[str, float, float], ...
     ]  # (name, before_norm, after_norm)
+    parameter_displacements: tuple[ParameterUpdate, ...]
+    step_summaries: tuple[StepGradientSummary, ...]
     held_out_loss_before: float | None
     held_out_loss_after: float | None
     component_attribution: dict[str, float] | None
@@ -55,10 +87,11 @@ def _named_parameters(model: torch.nn.Module) -> dict[str, torch.nn.Parameter]:
     return dict(model.named_parameters())
 
 
-def _copy_model(model: torch.nn.Module) -> torch.nn.Module:
-    import copy
-
-    return copy.deepcopy(model)
+def _snapshot_parameters(model: torch.nn.Module) -> dict[str, torch.Tensor]:
+    """Clone each parameter once; peak extra memory is one model, not two."""
+    return {
+        name: param.detach().clone() for name, param in _named_parameters(model).items()
+    }
 
 
 def _measure_gradients(model: torch.nn.Module) -> tuple[GradientMeasurement, ...]:
@@ -98,19 +131,57 @@ def _measure_gradients(model: torch.nn.Module) -> tuple[GradientMeasurement, ...
     return tuple(measurements)
 
 
-def _parameter_update_norms(
-    before: torch.nn.Module, after: torch.nn.Module
-) -> tuple[tuple[str, float, float], ...]:
-    updates: list[tuple[str, float, float]] = []
-    before_params = _named_parameters(before)
-    after_params = _named_parameters(after)
-    for name in before_params:
-        if name not in after_params:
+def _parameter_displacements(
+    before: dict[str, torch.Tensor],
+    model: torch.nn.Module,
+) -> tuple[ParameterUpdate, ...]:
+    """Stream per-parameter displacement from the live model against a snapshot."""
+    updates: list[ParameterUpdate] = []
+    for name, param in _named_parameters(model).items():
+        snapshot = before.get(name)
+        if snapshot is None:
             continue
-        b = before_params[name].detach()
-        a = after_params[name].detach()
-        updates.append((name, float(b.norm().item()), float(a.norm().item())))
+        after = param.detach()
+        delta = after - snapshot
+        updates.append(
+            ParameterUpdate(
+                parameter_name=name,
+                before_norm=float(snapshot.norm().item()),
+                after_norm=float(after.norm().item()),
+                displacement_norm=float(delta.norm().item()),
+            )
+        )
     return tuple(updates)
+
+
+def _inconclusive(
+    spec: ProbeSpec,
+    reason: str,
+    start: float,
+    *,
+    error: str | None = None,
+) -> OptimizationProbeResult:
+    probe_result = ProbeResult(
+        probe_id=spec.probe_id,
+        status="inconclusive",
+        observations={},
+        provenance=None,
+        error_message=error if error is not None else reason,
+        duration_seconds=monotonic() - start,
+        budget_exhausted=True,
+        stopping_reason=reason,
+    )
+    return OptimizationProbeResult(
+        probe_result=probe_result,
+        gradients=(),
+        parameter_updates=(),
+        parameter_displacements=(),
+        step_summaries=(),
+        held_out_loss_before=None,
+        held_out_loss_after=None,
+        component_attribution=None,
+        gradient_presence_proven=False,
+    )
 
 
 def run_optimization_probe(
@@ -132,58 +203,122 @@ def run_optimization_probe(
         inputs: Training inputs for the backward pass.
         held_out_inputs: Optional held-out inputs for before/after loss comparison.
         components: Parameter name prefixes for component attribution.
-        steps: Number of optimization steps (bounded by spec.budget).
+        steps: Requested optimization steps; the budget, not a silent clamp, bounds them.
         lr: Learning rate for the update step.
 
     The source model is never loaded. model_factory constructs the experimental
-    copy in memory. Gradient measurements are taken after backward; parameter
-    update norms are compared before/after the step.
+    copy in memory. Every load, forward, and backward is charged against the
+    budget; a declared held-out eval that the budget cannot afford yields an
+    inconclusive result, never ``completed``. ``completed`` requires at least one
+    measured gradient and no violated bound.
     """
     import torch
 
-    max_steps = steps
-    if spec.budget.max_backward_passes is not None:
-        max_steps = min(max_steps, spec.budget.max_backward_passes)
-    if spec.budget.max_forward_passes is not None:
-        max_steps = min(max_steps, spec.budget.max_forward_passes)
-    if max_steps < 1:
-        max_steps = 1
+    _set_seed(spec.seed)
+    start = monotonic()
+    tracker = BudgetTracker(spec.budget, start)
 
-    probe_start = monotonic()
+    load_stop = tracker.can_afford(model_loads=1)
+    if load_stop is not None:
+        return _inconclusive(spec, load_stop, start)
+
     model = model_factory()
-    before = _copy_model(model)
+    tracker.record({"model_loads": 1})
+    before = _snapshot_parameters(model)
 
     held_out_loss_before = None
     held_out_loss_after = None
+    # phase_mode records the mode of the most recent governed measurement
+    # phase: "eval" once a held-out forward ran under model.eval(), "train"
+    # while only training-loop forwards/backwards ran. It is a phase label,
+    # not a claim about the model's mode at observation assembly.
+    phase_mode = "train"
     if held_out_inputs is not None:
+        fwd_stop = tracker.can_afford(forward_passes=1)
+        if fwd_stop is not None:
+            return _inconclusive(spec, fwd_stop, start)
+        was_training = model.training
+        model.eval()
+        phase_mode = "eval"
         with torch.no_grad():
-            held_out_loss_before = float(loss_fn(before, held_out_inputs).item())
+            held_out_loss_before = float(loss_fn(model, held_out_inputs).item())
+        if was_training:
+            model.train()
+        tracker.record({"forward_passes": 1})
 
     optimizer = torch.optim.SGD(model.parameters(), lr=lr)
     gradients: tuple[GradientMeasurement, ...] = ()
-    for _ in range(max_steps):
-        optimizer.zero_grad(set_to_none=True)
-        loss = loss_fn(model, inputs)
-        loss.backward()  # type: ignore[no-untyped-call]  # torch.Tensor.backward untyped in installed stubs; required for gradient measurement
-        gradients = _measure_gradients(model)
-        optimizer.step()
+    step_summaries: list[StepGradientSummary] = []
+    stop_reason: str | None = None
+    error: str | None = None
+    status: ProbeStatus = "inconclusive"
 
-    after = _copy_model(model)
-    if held_out_inputs is not None:
-        with torch.no_grad():
-            held_out_loss_after = float(loss_fn(after, held_out_inputs).item())
+    try:
+        for step in range(steps):
+            step_stop = tracker.can_afford(forward_passes=1, backward_passes=1)
+            if step_stop is not None:
+                stop_reason = step_stop
+                break
+            optimizer.zero_grad(set_to_none=True)
+            loss = loss_fn(model, inputs)
+            tracker.record({"forward_passes": 1})
+            loss.backward()  # type: ignore[no-untyped-call]  # torch.Tensor.backward untyped in installed stubs; required for gradient measurement
+            tracker.record({"backward_passes": 1})
+            gradients = _measure_gradients(model)
+            norms = [g.grad_norm for g in gradients if g.grad_norm is not None]
+            step_summaries.append(
+                StepGradientSummary(
+                    step=step,
+                    grad_norm_sum=float(sum(norms)),
+                    grad_norm_max=float(max(norms)) if norms else 0.0,
+                    finite=all(g.finite for g in gradients),
+                )
+            )
+            optimizer.step()
 
-    updates = _parameter_update_norms(before, after)
+        after_stop = tracker.can_afford(forward_passes=1)
+        if held_out_inputs is not None and after_stop is None:
+            was_training = model.training
+            model.eval()
+            phase_mode = "eval"
+            with torch.no_grad():
+                held_out_loss_after = float(loss_fn(model, held_out_inputs).item())
+            if was_training:
+                model.train()
+            tracker.record({"forward_passes": 1})
+        elif held_out_inputs is not None and after_stop is not None:
+            stop_reason = after_stop
+    except Exception as exc:
+        error = f"{type(exc).__name__}: {exc}"
+        status = "failed"
+
+    final_stop = tracker.check()
+    if status != "failed":
+        if final_stop is not None:
+            stop_reason = final_stop
+            status = "inconclusive"
+        elif stop_reason is not None:
+            status = "inconclusive"
+        elif gradients and any(g.grad_norm is not None for g in gradients):
+            status = "completed"
+        else:
+            status = "inconclusive"
+
+    displacements = _parameter_displacements(before, model)
+    updates = tuple(
+        (d.parameter_name, d.before_norm, d.after_norm) for d in displacements
+    )
 
     component_attribution: dict[str, float] | None = None
     if components and gradients:
         attribution: dict[str, float] = {}
         for comp in components:
             comp_grads = [g for g in gradients if g.parameter_name.startswith(comp)]
-            if comp_grads:
-                norms = [g.grad_norm for g in comp_grads if g.grad_norm is not None]
-                attribution[comp] = sum(norms) / len(norms) if norms else 0.0
-        component_attribution = attribution
+            norms = [g.grad_norm for g in comp_grads if g.grad_norm is not None]
+            if norms:
+                attribution[comp] = sum(norms) / len(norms)
+        if attribution:
+            component_attribution = attribution
 
     gradient_presence_proven = any(
         g.grad_norm is not None and g.grad_norm > 0 for g in gradients
@@ -191,24 +326,42 @@ def run_optimization_probe(
 
     probe_result = ProbeResult(
         probe_id=spec.probe_id,
-        status="completed",
+        status=status,
         observations={
-            "steps": max_steps,
+            "steps": len(step_summaries),
+            "requested_steps": steps,
             "lr": lr,
             "parameter_count": len(_named_parameters(model)),
             "gradient_count": len(gradients),
             "gradients_with_presence": sum(
                 1 for g in gradients if g.grad_norm is not None
             ),
+            "phase_mode": phase_mode,
+            "budget": {
+                "limits": {
+                    "max_seconds": spec.budget.max_seconds,
+                    "max_model_loads": spec.budget.max_model_loads,
+                    "max_forward_passes": spec.budget.max_forward_passes,
+                    "max_backward_passes": spec.budget.max_backward_passes,
+                    "max_grad_bytes": spec.budget.max_grad_bytes,
+                    "max_activation_bytes": spec.budget.max_activation_bytes,
+                },
+                "consumed": tracker.consumed,
+            },
         },
         provenance=None,
-        duration_seconds=monotonic() - probe_start,
+        error_message=error,
+        duration_seconds=monotonic() - start,
+        budget_exhausted=stop_reason is not None,
+        stopping_reason=stop_reason,
     )
 
     return OptimizationProbeResult(
         probe_result=probe_result,
         gradients=gradients,
         parameter_updates=updates,
+        parameter_displacements=displacements,
+        step_summaries=tuple(step_summaries),
         held_out_loss_before=held_out_loss_before,
         held_out_loss_after=held_out_loss_after,
         component_attribution=component_attribution,

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+from contextlib import suppress
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -131,6 +132,14 @@ def _load_json_file(path: Path) -> Any:
         return None
 
 
+def _write_provenance(path: Path, status: str) -> None:
+    """Write a named provenance marker next to ``path`` so callers can tell
+    whether a data file was downloaded or generated synthetically without
+    changing the returned ``Path`` (consumers keep using ``str(path)``)."""
+    with suppress(OSError):
+        path.with_name(path.name + ".source").write_text(status, encoding="utf-8")
+
+
 def _download_or_synthetic(
     repo_id: str,
     filename: str,
@@ -140,13 +149,21 @@ def _download_or_synthetic(
     synthetic_fn: Callable[[Path, str], Path],
 ) -> Path:
     """Try to download a JSON file, validate its schema, and fall back to
-    synthetic data if download fails or validation fails."""
+    synthetic data if download fails or validation fails.
+
+    Provenance is recorded as a named ``<file>.source`` sidecar ("downloaded"
+    or "synthetic") next to the returned path, so the caller can distinguish
+    real data from synthetic without changing the ``Path`` return type.
+    """
     downloaded = _try_download_json(repo_id, filename, directory)
     if downloaded is not None:
         data = _load_json_file(downloaded)
         if data is not None and validate_fn(data):
+            _write_provenance(downloaded, "downloaded")
             return downloaded
-    return synthetic_fn(directory, model_id)
+    synthetic = synthetic_fn(directory, model_id)
+    _write_provenance(synthetic, "synthetic")
+    return synthetic
 
 
 def _generate_synthetic_weight_pairs(directory: Path, model_id: str) -> Path:

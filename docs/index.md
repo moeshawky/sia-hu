@@ -38,7 +38,7 @@ A logit lens that reads Sia before it becomes Hu is a 1-to-1 conceptual match:
 sia-hu/
   README.md                 → project overview
   PROJECT-ROADMAP.md        → unified `sia` CLI plan, phases 1-5
-  pyproject.toml            → single project, sia-hu 0.7.0b2
+  pyproject.toml            → single project, sia-hu 0.7.04
   sia doctor                → read-only workspace preflight (no commit/push)
   sia publish               → push current branch, verify remote ref, never auto-commit
   src/capture_proxy/        → carrier package (tests live at capture-proxy/tests/)

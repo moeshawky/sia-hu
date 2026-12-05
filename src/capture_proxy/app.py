@@ -84,6 +84,7 @@ from capture_proxy.session import SessionResolver
 from capture_proxy.stream import SseParser, StreamLogger
 from capture_proxy.taskclass import TaskClassification, classify_request
 from capture_proxy.upstream import UpstreamClient
+from capture_proxy.version import resolve_software_version
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
@@ -115,6 +116,31 @@ _capture_write_warned = False
 # eligible capture. The set lives for the process lifetime and is never reset;
 # tests use distinct paths to stay independent of it.
 _gguf_warned_paths: set[str] = set()
+
+_DEFAULT_UPSTREAM_URL = "http://127.0.0.1:11434"
+_DEFAULT_BASE_PATH = "/root/captures"
+
+
+def _app_config_value(
+    config: dict[str, object], env_name: str, config_key: str, default: str
+) -> str:
+    """Resolve a setting: env var > config file > default.
+
+    ``main()`` resolves CLI > env > config and injects the result into the
+    environment, so when the app is built through the CLI the env value is the
+    final resolved one. When built directly (no CLI), the config file is
+    honoured and only falls back to the built-in default. TOML tables (dicts)
+    are serialised to JSON so callers that expect a JSON string are unchanged.
+    """
+    env_value = os.environ.get(env_name)
+    if env_value:
+        return env_value
+    config_value = config.get(config_key)
+    if config_value is not None:
+        if isinstance(config_value, dict):
+            return json.dumps(config_value)
+        return str(config_value)
+    return default
 
 
 def _blob_store_enabled() -> bool:
@@ -194,14 +220,18 @@ def _task_map_warned_once(raw: str) -> None:
 class CaptureProxyApp:
     """FastAPI application — lossless streaming tee with diagnostics."""
 
-    def __init__(self) -> None:
+    def __init__(self, config: dict[str, object]) -> None:
         """Initialize capture proxy application.
 
-        Reads configuration from environment variables, sets up upstream client,
-        logger, and session resolver. Detects backend type from upstream URL
-        or explicit CAPTURE_BACKEND env var.
+        Reads configuration from environment variables (resolved by ``main()``
+        through CLI > env > config > default) or, when built directly, from the
+        passed config dict falling back to built-in defaults. Sets up upstream
+        client, logger, and session resolver. Detects backend type from
+        upstream URL or explicit CAPTURE_BACKEND env var.
 
-        Args: None
+        Args:
+            config: Filtered TOML config mapping (only ``_CONFIG_KEYS`` keys),
+                as loaded by ``_load_config`` in ``__main__``.
 
         Returns: None
 
@@ -220,10 +250,11 @@ class CaptureProxyApp:
               falls back to off (None), except duplicate-upstream which
               exits the process with code 2 naming the collision
         """
-        self._upstream_url = os.environ.get(
-            "CAPTURE_UPSTREAM_URL", "http://127.0.0.1:11434"
+        self._config = config
+        self._upstream_url = _app_config_value(
+            config, "CAPTURE_UPSTREAM_URL", "upstream_url", _DEFAULT_UPSTREAM_URL
         )
-        explicit_backend = os.environ.get("CAPTURE_BACKEND")
+        explicit_backend = _app_config_value(config, "CAPTURE_BACKEND", "backend", "")
         if explicit_backend:
             self._backend = explicit_backend
         else:
@@ -243,7 +274,9 @@ class CaptureProxyApp:
                     file=sys.stderr,
                 )
         self._session_resolver = SessionResolver()
-        capture_base_path = os.environ.get("CAPTURE_BASE_PATH", "/root/captures")
+        capture_base_path = _app_config_value(
+            config, "CAPTURE_BASE_PATH", "base_path", _DEFAULT_BASE_PATH
+        )
         self._capture_base_path = capture_base_path
         self._capture_logger = CaptureLogger(base_path=capture_base_path)
         self._blob_store = BlobStore(capture_base_path, enabled=_blob_store_enabled())
@@ -265,21 +298,25 @@ class CaptureProxyApp:
             blobs_enabled=self._blob_store.enabled,
             run_id=boot_run_id,
         )
-        self._aliases: AliasMap | None = self._build_alias_map()
+        self._aliases: AliasMap | None = self._build_alias_map(config)
         self._headroom_writer = self._build_headroom_writer(capture_base_path)
         self._routed_experts_writer = self._build_routed_experts_writer(
-            capture_base_path
+            capture_base_path, config
         )
         self._upstream_client = UpstreamClient(upstream_url=self._upstream_url)
 
-        self.app = FastAPI(title="capture-proxy", version="0.3.0")
+        self.app = FastAPI(
+            title="capture-proxy", version=resolve_software_version().version
+        )
         self._register_routes()
 
     @staticmethod
-    def _build_alias_map() -> AliasMap | None:
+    def _build_alias_map(config: dict[str, object]) -> AliasMap | None:
         """Build the model-alias map once from CAPTURE_MODEL_ALIASES.
 
-        Args: None (reads ``CAPTURE_MODEL_ALIASES`` env JSON string).
+        Args:
+            config: Filtered TOML config mapping (may hold ``model_aliases``
+                as a TOML table/dict or nothing).
 
         Returns:
             AliasMap when configured and valid; None when off
@@ -294,8 +331,8 @@ class CaptureProxyApp:
             - Off/invalid never raises; duplicate-upstream always exits.
             - Side effects: stderr warning on invalid; no I/O otherwise.
         """
-        raw = os.environ.get("CAPTURE_MODEL_ALIASES")
-        if raw is None or raw.strip() == "":
+        raw = _app_config_value(config, "CAPTURE_MODEL_ALIASES", "model_aliases", "off")
+        if raw is None or raw.strip() == "" or raw.strip().lower() == "off":
             return None
         try:
             return resolve_aliases(raw)
@@ -338,7 +375,9 @@ class CaptureProxyApp:
             - Exact case-sensitive full-string match only; never a
               substring, prefix, or case-folded lookup.
         """
-        raw = os.environ.get("CAPTURE_MODEL_TASKS")
+        raw = _app_config_value(
+            self._config, "CAPTURE_MODEL_TASKS", "model_tasks", "off"
+        )
         if raw is None or raw.strip() == "" or raw.strip().lower() == "off":
             return None
         try:
@@ -491,7 +530,7 @@ class CaptureProxyApp:
             zero overhead: no files, no imports)
           - CAPTURE_HEADROOM_DIR overrides the base_path-derived default
         """
-        mode = os.environ.get("CAPTURE_HEADROOM", "off")
+        mode = _app_config_value(self._config, "CAPTURE_HEADROOM", "headroom", "off")
         if mode == "off":
             return None
         if mode == "all":
@@ -506,20 +545,26 @@ class CaptureProxyApp:
                 )
                 return None
             signals = frozenset(requested)
-        weights_raw = os.environ.get("CAPTURE_HEADROOM_WEIGHTS", "off")
+        weights_raw = _app_config_value(
+            self._config, "CAPTURE_HEADROOM_WEIGHTS", "headroom_weights", "off"
+        )
         weights = self._parse_headroom_weights(weights_raw)
         if weights != weights_raw:
             print(
                 f"warning: invalid CAPTURE_HEADROOM_WEIGHTS {weights_raw!r}; using off",
                 file=sys.stderr,
             )
-        max_bytes_raw = os.environ.get("CAPTURE_HEADROOM_MAX_BYTES", "0")
+        max_bytes_raw = _app_config_value(
+            self._config, "CAPTURE_HEADROOM_MAX_BYTES", "headroom_max_bytes", "0"
+        )
         try:
             max_bytes = parse_byte_cap(max_bytes_raw)
         except ValueError as err:
             print(f"warning: {err}; using 0", file=sys.stderr)
             max_bytes = 0
-        interval_raw = os.environ.get("CAPTURE_HEADROOM_INTERVAL", "0")
+        interval_raw = _app_config_value(
+            self._config, "CAPTURE_HEADROOM_INTERVAL", "headroom_interval", "0"
+        )
         try:
             interval = int(interval_raw)
             if interval < 0:
@@ -527,7 +572,9 @@ class CaptureProxyApp:
         except ValueError as err:
             print(f"warning: {err}; using 0", file=sys.stderr)
             interval = 0
-        headroom_dir = os.environ.get("CAPTURE_HEADROOM_DIR", "")
+        headroom_dir = _app_config_value(
+            self._config, "CAPTURE_HEADROOM_DIR", "headroom_dir", ""
+        )
         base_dir = (
             Path(headroom_dir) if headroom_dir else Path(capture_base_path) / "headroom"
         )
@@ -542,12 +589,15 @@ class CaptureProxyApp:
     @staticmethod
     def _build_routed_experts_writer(
         capture_base_path: str,
+        config: dict[str, object],
     ) -> RoutedExpertsWriter | None:
         """Build the routing sidecar writer from CAPTURE_ROUTED_EXPERTS* env vars.
 
         Args:
             capture_base_path: Capture base path; the default routing dir
                 is {capture_base_path}/routing.
+            config: Filtered TOML config mapping (may hold routed-experts
+                keys or nothing).
 
         Returns:
             RoutedExpertsWriter | None: A configured writer, or None when
@@ -564,10 +614,14 @@ class CaptureProxyApp:
             (48x10 for qwen4_exp) is never hardcoded here
           - CAPTURE_ROUTED_EXPERTS_DIR overrides the base_path-derived default
         """
-        mode = os.environ.get("CAPTURE_ROUTED_EXPERTS", "off")
+        mode = _app_config_value(
+            config, "CAPTURE_ROUTED_EXPERTS", "routed_experts", "off"
+        )
         if mode.strip() == "" or mode.strip().lower() == "off":
             return None
-        shape_raw = os.environ.get("CAPTURE_ROUTED_EXPERTS_SHAPE", "")
+        shape_raw = _app_config_value(
+            config, "CAPTURE_ROUTED_EXPERTS_SHAPE", "routed_experts_shape", ""
+        )
         shape = parse_routing_shape(shape_raw)
         if shape is None:
             print(
@@ -577,7 +631,9 @@ class CaptureProxyApp:
             )
             return None
         num_layers, topk = shape
-        routing_dir = os.environ.get("CAPTURE_ROUTED_EXPERTS_DIR", "")
+        routing_dir = _app_config_value(
+            config, "CAPTURE_ROUTED_EXPERTS_DIR", "routed_experts_dir", ""
+        )
         base_dir = (
             Path(routing_dir) if routing_dir else Path(capture_base_path) / "routing"
         )
@@ -1110,16 +1166,39 @@ class CaptureProxyApp:
         try:
             request_data = EmbeddingRequest(**body_dict)
         except Exception as e:
-            with contextlib.suppress(OSError):
-                self._capture_logger.log_error(
-                    {
-                        "turn_id": str(uuid.uuid4()),
-                        "created_at": datetime.now(UTC).isoformat(),
-                        "error_body": str(e),
-                        "request_type": "embedding",
-                        "error_category": "validation_error",
-                    }
-                )
+            headers = dict(request.headers)
+            session_id = self._session_resolver.resolve(headers)
+            turn_id = str(uuid.uuid4())
+            capture_id = str(uuid.uuid4())
+            created_at = datetime.now(UTC).isoformat()
+            client_ip = request.client.host if request.client else "unknown"
+            client_ua = headers.get("user-agent", "")
+            model_val = str(body_dict.get("model") or "")
+            record = CaptureRecord(
+                session_id=session_id,
+                user_id=self._session_resolver.resolve_user_id(headers),
+                turn_id=turn_id,
+                capture_id=capture_id,
+                created_at=created_at,
+                latency_ms=0.0,
+                client_ip=client_ip,
+                client_user_agent=client_ua,
+                model=model_val,
+                run_id="unknown",
+                runtime_settings=None,
+                request=body_dict,
+                request_body_sha256=_compute_sha256(body_dict),
+                messages_sha256=_compute_sha256(body_dict.get("input", "")),
+                attempt_number=1,
+                upstream_status=422,
+                error_body=str(e),
+                request_type="embedding",
+                task=self._resolve_task(model_val),
+                routing=None,
+                embedding_count=None,
+                input_sha256=_compute_sha256(body_dict.get("input", "")),
+            )
+            self._log_capture(record, extra={"error_category": "validation_error"})
             return JSONResponse(
                 status_code=422, content={"error": "invalid embedding request"}
             )
@@ -1165,16 +1244,16 @@ class CaptureProxyApp:
         # Compute input_sha256 for embedding inputs
         input_sha256 = _compute_sha256(input_val)
 
-        # request_body_sha256 is computed on the body actually forwarded to upstream;
-        # see per-branch blocks below (RC-3 fix).
-        request_sha256 = ""
-
         # Compute embedding count
-        embedding_count = len(input_val) if isinstance(input_val, list) else 1
+        if isinstance(input_val, list) and input_val and isinstance(input_val[0], dict):
+            embedding_count = 1
+        else:
+            embedding_count = len(input_val) if isinstance(input_val, list) else 1
 
         forwarded_body, alias_original, alias_forwarded = rewrite_request_model(
             body_dict, self._aliases
         )
+        request_sha256 = _compute_sha256(forwarded_body)
         forwarded_model = (
             alias_forwarded if alias_forwarded is not None else request_data.model
         )
@@ -1377,16 +1456,37 @@ class CaptureProxyApp:
         try:
             request_data = RerankRequest(**body_dict)
         except Exception as e:
-            with contextlib.suppress(OSError):
-                self._capture_logger.log_error(
-                    {
-                        "turn_id": str(uuid.uuid4()),
-                        "created_at": datetime.now(UTC).isoformat(),
-                        "error_body": str(e),
-                        "request_type": "rerank",
-                        "error_category": "validation_error",
-                    }
-                )
+            headers = dict(request.headers)
+            session_id = self._session_resolver.resolve(headers)
+            turn_id = str(uuid.uuid4())
+            capture_id = str(uuid.uuid4())
+            created_at = datetime.now(UTC).isoformat()
+            client_ip = request.client.host if request.client else "unknown"
+            client_ua = headers.get("user-agent", "")
+            model_val = str(body_dict.get("model") or "")
+            record = CaptureRecord(
+                session_id=session_id,
+                user_id=self._session_resolver.resolve_user_id(headers),
+                turn_id=turn_id,
+                capture_id=capture_id,
+                created_at=created_at,
+                latency_ms=0.0,
+                client_ip=client_ip,
+                client_user_agent=client_ua,
+                model=model_val,
+                run_id="unknown",
+                runtime_settings=None,
+                request=body_dict,
+                request_body_sha256=_compute_sha256(body_dict),
+                messages_sha256="",
+                attempt_number=1,
+                upstream_status=422,
+                error_body=str(e),
+                request_type="rerank",
+                task=self._resolve_task(model_val),
+                routing=None,
+            )
+            self._log_capture(record, extra={"error_category": "validation_error"})
             return JSONResponse(
                 status_code=422, content={"error": "invalid rerank request"}
             )
@@ -1396,7 +1496,12 @@ class CaptureProxyApp:
             return JSONResponse(
                 status_code=422, content={"error": "model must not be empty"}
             )
-        if not request_data.query.strip():
+        query = request_data.query
+        if isinstance(query, str) and not query.strip():
+            return JSONResponse(
+                status_code=422, content={"error": "query must not be empty"}
+            )
+        if isinstance(query, dict) and not query:
             return JSONResponse(
                 status_code=422, content={"error": "query must not be empty"}
             )
@@ -1556,16 +1661,37 @@ class CaptureProxyApp:
         try:
             request_data = ClassificationRequest(**body_dict)
         except Exception as e:
-            with contextlib.suppress(OSError):
-                self._capture_logger.log_error(
-                    {
-                        "turn_id": str(uuid.uuid4()),
-                        "created_at": datetime.now(UTC).isoformat(),
-                        "error_body": str(e),
-                        "request_type": "classification",
-                        "error_category": "validation_error",
-                    }
-                )
+            headers = dict(request.headers)
+            session_id = self._session_resolver.resolve(headers)
+            turn_id = str(uuid.uuid4())
+            capture_id = str(uuid.uuid4())
+            created_at = datetime.now(UTC).isoformat()
+            client_ip = request.client.host if request.client else "unknown"
+            client_ua = headers.get("user-agent", "")
+            model_val = str(body_dict.get("model") or "")
+            record = CaptureRecord(
+                session_id=session_id,
+                user_id=self._session_resolver.resolve_user_id(headers),
+                turn_id=turn_id,
+                capture_id=capture_id,
+                created_at=created_at,
+                latency_ms=0.0,
+                client_ip=client_ip,
+                client_user_agent=client_ua,
+                model=model_val,
+                run_id="unknown",
+                runtime_settings=None,
+                request=body_dict,
+                request_body_sha256=_compute_sha256(body_dict),
+                messages_sha256="",
+                attempt_number=1,
+                upstream_status=422,
+                error_body=str(e),
+                request_type="classification",
+                task=self._resolve_task(model_val),
+                routing=None,
+            )
+            self._log_capture(record, extra={"error_category": "validation_error"})
             return JSONResponse(
                 status_code=422, content={"error": "invalid classification request"}
             )
@@ -1723,16 +1849,37 @@ class CaptureProxyApp:
         try:
             request_data = ImageRequest(**body_dict)
         except Exception as e:
-            with contextlib.suppress(OSError):
-                self._capture_logger.log_error(
-                    {
-                        "turn_id": str(uuid.uuid4()),
-                        "created_at": datetime.now(UTC).isoformat(),
-                        "error_body": str(e),
-                        "request_type": "image",
-                        "error_category": "validation_error",
-                    }
-                )
+            headers = dict(request.headers)
+            session_id = self._session_resolver.resolve(headers)
+            turn_id = str(uuid.uuid4())
+            capture_id = str(uuid.uuid4())
+            created_at = datetime.now(UTC).isoformat()
+            client_ip = request.client.host if request.client else "unknown"
+            client_ua = headers.get("user-agent", "")
+            model_val = str(body_dict.get("model") or "")
+            record = CaptureRecord(
+                session_id=session_id,
+                user_id=self._session_resolver.resolve_user_id(headers),
+                turn_id=turn_id,
+                capture_id=capture_id,
+                created_at=created_at,
+                latency_ms=0.0,
+                client_ip=client_ip,
+                client_user_agent=client_ua,
+                model=model_val,
+                run_id="unknown",
+                runtime_settings=None,
+                request=body_dict,
+                request_body_sha256=_compute_sha256(body_dict),
+                messages_sha256="",
+                attempt_number=1,
+                upstream_status=422,
+                error_body=str(e),
+                request_type="image",
+                task=self._resolve_task(model_val),
+                routing=None,
+            )
+            self._log_capture(record, extra={"error_category": "validation_error"})
             return JSONResponse(
                 status_code=422, content={"error": "invalid image request"}
             )
@@ -2740,7 +2887,7 @@ def _normalize_usage(usage: dict[str, Any]) -> UsageNormalized:
     )
 
 
-def create_app() -> FastAPI:
+def create_app(config: dict[str, object]) -> FastAPI:
     """Factory function to create the FastAPI application."""
-    proxy = CaptureProxyApp()
+    proxy = CaptureProxyApp(config)
     return proxy.app

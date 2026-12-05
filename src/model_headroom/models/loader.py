@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import pickle
 from dataclasses import dataclass
 from pathlib import Path
@@ -14,6 +15,7 @@ from model_headroom.models.types import (
     ExpertActivationData,
     ExpertWeights,
     GradientProvenance,
+    GradientStatus,
     GradientWeightPair,
     MLPActivations,
     ModuleFamily,
@@ -21,6 +23,8 @@ from model_headroom.models.types import (
     SourceType,
     VerificationStatus,
 )
+
+_logger = logging.getLogger(__name__)
 
 _ALLOWED_SAMPLING_MODES = frozenset(
     {
@@ -32,6 +36,8 @@ _ALLOWED_SAMPLING_MODES = frozenset(
         "unknown",
     }
 )
+
+_ALLOWED_GRADIENT_STATUSES = frozenset({"captured", "not_captured"})
 
 
 def _extract_text_config(config: dict[str, Any]) -> dict[str, Any]:
@@ -215,8 +221,13 @@ def detect_architecture_details(model_path: str) -> ArchitectureDetails:
                         "self_attn" in k or "attn." in k or "attention." in k
                         for k in wm
                     )
-            except Exception:  # noqa: S110
-                pass
+            except Exception as exc:
+                _logger.warning(
+                    "safetensors index probe failed for %s: %s; "
+                    "proceeding without weight-map architecture flags",
+                    index_path,
+                    exc,
+                )
 
         has_vision = False
         if "vision_config" in raw_for_flags or "vision_config" in hf_config:
@@ -233,8 +244,13 @@ def detect_architecture_details(model_path: str) -> ArchitectureDetails:
                         or "patch_embed" in k
                         for k in wm
                     )
-            except Exception:  # noqa: S110
-                pass
+            except Exception as exc:
+                _logger.warning(
+                    "safetensors index probe failed for %s: %s; "
+                    "proceeding without weight-map architecture flags",
+                    index_path,
+                    exc,
+                )
 
         has_mtp = False
         if any("mtp" in k.lower() or "nextn" in k.lower() for k in hf_config):
@@ -248,8 +264,13 @@ def detect_architecture_details(model_path: str) -> ArchitectureDetails:
                     with index_path.open() as f:
                         wm = json.load(f).get("weight_map", {})
                     has_mtp = any("mtp" in k.lower() for k in wm)
-            except Exception:  # noqa: S110
-                pass
+            except Exception as exc:
+                _logger.warning(
+                    "safetensors index probe failed for %s: %s; "
+                    "proceeding without weight-map architecture flags",
+                    index_path,
+                    exc,
+                )
 
         # Classifier detection: BERT/DeBERTa/ModernBERT/laya/RockAndEgg are
         # dense single-expert models but arrive via classifier architectures.
@@ -304,10 +325,10 @@ def extract_layer_weights(
     device: str = "cpu",
 ) -> torch.Tensor | None:
     """Extract a weight tensor by layer name from model files. Tries safetensors files
-    first (loading each until layer found), falls back to .bin files (with
-    weights_only=True, retrying weights_only=False on pickle error). Returns None
-    if layer not found or on OSError/ValueError. All tensors load to specified device
-    (default CPU)."""
+    first (loading each until layer found), falls back to .bin files with
+    weights_only=True. A .bin that fails weights_only=True is skipped, not retried
+    with unsafe weights_only=False loading. Returns None if layer not found or on
+    OSError/ValueError. All tensors load to specified device (default CPU)."""
     try:
         safetensor_files = list(Path(model_path).glob("*.safetensors"))
         if safetensor_files:
@@ -327,9 +348,7 @@ def extract_layer_weights(
                         torch.load(bf, map_location=device, weights_only=True)
                     )
                 except (pickle.UnpicklingError, RuntimeError):
-                    state_dict.update(
-                        torch.load(bf, map_location=device, weights_only=False)
-                    )
+                    continue
             return state_dict.get(layer_name)
 
         return None
@@ -379,7 +398,31 @@ def _pair_parent_shape(raw: Any) -> tuple[int, int] | None:
 
 
 def _pair_sampling_mode(raw: Any) -> SamplingMode | None:
-    return cast("SamplingMode", raw) if raw in _ALLOWED_SAMPLING_MODES else None
+    # isinstance guard first: a list or dict is unhashable and a frozenset
+    # membership test would raise, not reject.
+    return (
+        cast("SamplingMode", raw)
+        if isinstance(raw, str) and raw in _ALLOWED_SAMPLING_MODES
+        else None
+    )
+
+
+def _pair_gradient_status(raw: Any) -> GradientStatus | None:
+    return (
+        cast("GradientStatus", raw)
+        if isinstance(raw, str) and raw in _ALLOWED_GRADIENT_STATUSES
+        else None
+    )
+
+
+def _pair_gradient_status_raw(raw: Any) -> str | None:
+    """Original carrier text when the value fails validation; None when the key
+    is absent or the value is a known status. Truncated so an oversized blob
+    cannot inflate every downstream record."""
+    if raw is None or (isinstance(raw, str) and raw in _ALLOWED_GRADIENT_STATUSES):
+        return None
+    text = raw if isinstance(raw, str) else repr(raw)
+    return text[:120]
 
 
 def load_weight_pairs_from_json(
@@ -396,7 +439,11 @@ def load_weight_pairs_from_json(
     Carries the optional per-pair provenance keys parent_shape, truncated, and
     sampling_mode when present. All three default to None, so a legacy three-key pair
     yields the same object as before and a missing key is distinguishable from an
-    explicit false."""
+    explicit false. ``gradient_status`` is validated against the carrier vocabulary
+    (captured/not_captured); a known value is carried, an unknown or mis-typed value
+    loads as ``gradient_status=None`` plus the original truncated text in
+    ``gradient_status_raw`` (never a crash, never silently laundered into a known
+    state)."""
     pairs: list[GradientWeightPair] = []
     try:
         with Path(json_path).open() as f:
@@ -424,6 +471,10 @@ def load_weight_pairs_from_json(
                         p["truncated"] if isinstance(p.get("truncated"), bool) else None
                     ),
                     sampling_mode=_pair_sampling_mode(p.get("sampling_mode")),
+                    gradient_status=_pair_gradient_status(p.get("gradient_status")),
+                    gradient_status_raw=_pair_gradient_status_raw(
+                        p.get("gradient_status")
+                    ),
                 )
             )
     except (FileNotFoundError, json.JSONDecodeError, TypeError, ValueError):
@@ -444,7 +495,18 @@ def load_weight_pairs_from_json(
 
 
 _ALLOWED_SOURCE_TYPES = frozenset(
-    {"measured", "synthetic", "fixture", "estimated", "imported", "unknown"}
+    {
+        "measured",
+        "synthetic",
+        "fixture",
+        "estimated",
+        "imported",
+        "unknown",
+        "inferred",
+        "unavailable",
+        "invalid",
+        "not_applicable",
+    }
 )
 _ALLOWED_VERIFICATION_STATUSES = frozenset(
     {"verified", "provenance_incomplete", "unverified"}
@@ -459,7 +521,11 @@ def load_gradient_provenance_from_json(json_path: str) -> GradientProvenance | N
     laundered into valid inputs, so it returns None instead. ``source_type``
     and ``verification_status`` values outside their allowed sets also return
     None. Defaults source_type to 'measured' and verification_status to
-    'provenance_incomplete' when absent. Returns None on any error."""
+    'provenance_incomplete' when absent. A ``gradient_status`` entry is
+    validated against the carrier vocabulary exactly as in
+    :func:`load_weight_pairs_from_json`: a known value is carried, an unknown
+    or mis-typed value loads as None plus truncated text in
+    ``gradient_status_raw``. Returns None on any error."""
     try:
         with Path(json_path).open() as f:
             data = json.load(f)
@@ -477,6 +543,7 @@ def load_gradient_provenance_from_json(json_path: str) -> GradientProvenance | N
             or verification_status not in _ALLOWED_VERIFICATION_STATUSES
         ):
             return None
+        status_raw = prov_raw.get("gradient_status")
         return GradientProvenance(
             model_revision=prov_raw.get("model_revision"),
             dataset_hash=prov_raw.get("dataset_hash"),
@@ -492,6 +559,8 @@ def load_gradient_provenance_from_json(json_path: str) -> GradientProvenance | N
             seed=prov_raw.get("seed"),
             source_type=cast("SourceType", source_type),
             verification_status=cast("VerificationStatus", verification_status),
+            gradient_status=_pair_gradient_status(status_raw),
+            gradient_status_raw=_pair_gradient_status_raw(status_raw),
         )
     except (FileNotFoundError, json.JSONDecodeError, TypeError, ValueError):
         return None
@@ -517,14 +586,7 @@ def infer_source_type_from_path(
         if isinstance(data, dict) and "source_type" in data:
             st = data["source_type"]
             vs = data.get("verification_status", "provenance_incomplete")
-            if not isinstance(st, str) or st not in (
-                "measured",
-                "synthetic",
-                "fixture",
-                "estimated",
-                "imported",
-                "unknown",
-            ):
+            if not isinstance(st, str) or st not in _ALLOWED_SOURCE_TYPES:
                 return ("unknown", "unverified")
             return (cast("SourceType", st), vs)
     except Exception:  # noqa: S110
@@ -673,7 +735,11 @@ def load_weight_pairs_diagnostic(json_path: str) -> LoadOutcome:
     """Load gradient/weight pairs with a precise failure diagnostic. Same schema
     as load_weight_pairs_from_json but returns a LoadOutcome carrying the cause
     (missing file, malformed JSON, missing keys, wrong tensor rank, empty) instead
-    of collapsing all failures into None."""
+    of collapsing all failures into None. ``gradient_status`` follows the same
+    vocabulary policy: known values are carried on the pair; unknown or
+    mis-typed values (list, dict, int) load as None plus the original truncated
+    text in ``gradient_status_raw`` — a mis-typed value is an unknown value,
+    never a raised TypeError."""
     data, err = _json_read(json_path)
     if err is not None:
         return LoadOutcome(data=None, error=err)
@@ -751,6 +817,8 @@ def load_weight_pairs_diagnostic(json_path: str) -> LoadOutcome:
                     p["truncated"] if isinstance(p.get("truncated"), bool) else None
                 ),
                 sampling_mode=_pair_sampling_mode(p.get("sampling_mode")),
+                gradient_status=_pair_gradient_status(p.get("gradient_status")),
+                gradient_status_raw=_pair_gradient_status_raw(p.get("gradient_status")),
             )
         )
     for pair in pairs:
@@ -954,7 +1022,9 @@ def load_expert_weights_diagnostic(json_path: str) -> LoadOutcome:
 def load_gradient_provenance_diagnostic(json_path: str) -> LoadOutcome:
     """Load gradient provenance metadata with a precise failure diagnostic. Same
     schema as load_gradient_provenance_from_json but returns a LoadOutcome
-    carrying the cause."""
+    carrying the cause; same ``gradient_status`` validation policy (known value
+    carried, unknown or mis-typed value loads as None plus truncated text in
+    ``gradient_status_raw``)."""
     data, err = _json_read(json_path)
     if err is not None:
         return LoadOutcome(data=None, error=err)
@@ -1000,6 +1070,7 @@ def load_gradient_provenance_diagnostic(json_path: str) -> LoadOutcome:
             ),
         )
     try:
+        status_raw = prov_raw.get("gradient_status")
         return LoadOutcome(
             data=GradientProvenance(
                 model_revision=prov_raw.get("model_revision"),
@@ -1016,6 +1087,8 @@ def load_gradient_provenance_diagnostic(json_path: str) -> LoadOutcome:
                 seed=prov_raw.get("seed"),
                 source_type=cast("SourceType", source_type),
                 verification_status=cast("VerificationStatus", verification_status),
+                gradient_status=_pair_gradient_status(status_raw),
+                gradient_status_raw=_pair_gradient_status_raw(status_raw),
             ),
             error=None,
         )

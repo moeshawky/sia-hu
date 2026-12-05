@@ -239,6 +239,31 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--output-file",
         help="Write report to file instead of stdout",
     )
+    parser.add_argument(
+        "--capabilities",
+        action="store_true",
+        help="Print the authority's acquisition-capability registry as a table "
+        "and exit; no model is required",
+    )
+    parser.add_argument(
+        "--capabilities-json",
+        action="store_true",
+        help="Print the acquisition-capability registry as JSON (schema "
+        "version 1) and exit; no model is required. Takes precedence over "
+        "--capabilities when both are given",
+    )
+    parser.add_argument(
+        "--profile",
+        choices=["static", "activity", "optimization", "paired", "historical"],
+        default=None,
+        help="Measurement profile: which signals and evidence classes count. "
+        "Omit for the legacy composite (byte-identical to pre-profile behavior).",
+    )
+    parser.add_argument(
+        "--intervention-record",
+        default=None,
+        help="Path to an InterventionRecord JSON (consumed by --profile paired only)",
+    )
     return parser.parse_args(argv)
 
 
@@ -250,6 +275,32 @@ def _data_file_error(kind: str, path: str, flag: str, fmt: str, cause: str) -> s
         f"Use {flag} to provide a {fmt} file; "
         f"see src/model_headroom/download.py for the expected JSON format."
     )
+
+
+def _profile_human_section(view: dict[str, Any]) -> str:
+    """Render the additive MEASUREMENT PROFILE section appended to human
+    output when --profile was given. Default (profile-less) output is
+    untouched."""
+    scope = (
+        ", ".join(str(name) for name in view.get("in_scope_signals", ())) or "(none)"
+    )
+    excluded_count = len(view.get("excluded_signals", ()))
+    coverage_pct = float(view.get("coverage", 0.0)) * 100.0
+    grade = "yes" if view.get("decision_grade") else "no"
+    lines: list[str] = [
+        "",
+        f"MEASUREMENT PROFILE: {view.get('profile')}",
+        f"  in scope: {scope}",
+        f"  excluded signals: {excluded_count}",
+        f"  profile coverage: {coverage_pct:.0f}% over in-scope weight",
+        f"  composite kind: {view.get('composite_kind')}",
+        f"  decision grade (profile): {grade}",
+    ]
+    from model_headroom.analysis.profiles import profile_gap_lines_from_view_dict
+
+    for line in profile_gap_lines_from_view_dict(view):
+        lines.append(f"  {line}")
+    return "\n".join(lines) + "\n"
 
 
 def _gguf_weight_samples(
@@ -551,6 +602,18 @@ def main(argv: list[str] | None = None) -> int:
     # Maps the model type flag to None when auto-detection is selected; otherwise forwards the explicit model type to run_analysis.
     """Drives the Model Headroom analysis pipeline: loads model data from provided paths, runs the analysis signals, checks decision-grade requirements if applicable, and generates terminal or JSON reports. Returns exit code (0 success, 1 error, 2 decision-grade not met)."""
     args = parse_args(argv)
+
+    if args.capabilities or args.capabilities_json:
+        from model_headroom.capabilities import (
+            capabilities_payload,
+            render_capabilities_table,
+        )
+
+        if args.capabilities_json:
+            print(json.dumps(capabilities_payload(), indent=2))
+        else:
+            print(render_capabilities_table())
+        return 0
 
     device = resolve_device(args.device)
     if device is None:
@@ -909,6 +972,25 @@ def main(argv: list[str] | None = None) -> int:
         mlp_st = inferred_st
         mlp_vs = inferred_vs
 
+    intervention_record = None
+    if args.intervention_record is not None:
+        from model_headroom.analysis.intervention_record import InterventionRecord
+
+        try:
+            intervention_record = InterventionRecord.load(args.intervention_record)
+        except (OSError, ValueError, TypeError) as e:
+            print(
+                _data_file_error(
+                    "intervention record",
+                    args.intervention_record,
+                    "--intervention-record",
+                    "InterventionRecord",
+                    f"{type(e).__name__}: {e}",
+                ),
+                file=sys.stderr,
+            )
+            return 1
+
     try:
         report = run_analysis(
             model_name=args.model_name,
@@ -933,11 +1015,13 @@ def main(argv: list[str] | None = None) -> int:
             weight_samples=weight_samples,
             compute_gradient_diagnostics=args.gradient_diagnostics,
             device=device,
+            profile=args.profile,
+            intervention_record=intervention_record,
         )
     except Exception as e:
         print(
             "error: analysis failed\n"
-            f"  Cause:  {e}\n"
+            f"  Cause:  {type(e).__name__}: {e}\n"
             "  Action: Check model path and signal files\n"
             "  Exit:   1",
             file=sys.stderr,
@@ -952,12 +1036,24 @@ def main(argv: list[str] | None = None) -> int:
         print("DECISION-GRADE NOT MET:", file=sys.stderr)
         for gap in gaps:
             print(f"  - {gap}", file=sys.stderr)
+        profile_view_meta = report.metadata.get("profile_view")
+        if args.profile is not None and isinstance(profile_view_meta, dict):
+            from model_headroom.analysis.profiles import (
+                profile_gap_lines_from_view_dict,
+            )
+
+            for line in profile_gap_lines_from_view_dict(profile_view_meta):
+                print(f"  {line}", file=sys.stderr)
         return 2
 
     if args.output_format == "json":
         output = generate_json_report(report)
     else:
         output = generate_human_report(report)
+        if args.profile is not None:
+            profile_view = report.metadata.get("profile_view")
+            if isinstance(profile_view, dict):
+                output += _profile_human_section(profile_view)
 
     if args.output_file:
         output_path = Path(args.output_file)

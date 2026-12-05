@@ -11,16 +11,16 @@ sample decodes cleanly.
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from model_headroom.models.gguf_loader import (
+    _GGUFLoadError,
     extract_gguf_weight_sample,
     open_gguf_reader,
 )
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     import torch
 
 
@@ -45,9 +45,21 @@ def sample_weight_for_effective_rank(
     Output:
         List of (layer_name, weight_tensor, parent_shape) tuples, one per tensor found.
         Tensors that cannot be located or dequantized are skipped.
+    Errors:
+        Raises _GGUFLoadError with error_type "file_not_found" when gguf_path does not
+        exist, and "invalid_gguf" when the file exists but is not a readable GGUF
+        artifact. A readable GGUF that lacks a requested tensor yields an empty list.
     Dependencies: Requires gguf and torch. Reads file at gguf_path.
     """
-    reader = open_gguf_reader(str(gguf_path))
+    path = Path(gguf_path)
+    if not path.exists():
+        raise _GGUFLoadError(
+            error_type="file_not_found",
+            message=f"GGUF file not found: {path}",
+            recoverable=True,
+        )
+
+    reader = open_gguf_reader(str(path))
 
     # Collect shapes for all requested tensors in a single pass over the reader.
     shapes: dict[str, tuple[int, int]] = {}

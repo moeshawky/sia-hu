@@ -15,6 +15,7 @@ from torch import nn
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
+from model_headroom.refusal.artifact import ARTIFACT_SCHEMA_VERSION
 from model_headroom.refusal.extract import project_out
 
 LAMBDA_ENV_VAR = "SIA_REFUSAL_LAMBDA"
@@ -48,6 +49,7 @@ ARCHITECTURE_TARGET_MAPS: dict[str, tuple[str, ...]] = {
     "qwen2": DEFAULT_TARGET_SUFFIXES,
     "qwen3_moe": DEFAULT_TARGET_SUFFIXES,
     "qwen4_exp": EXTENDED_TARGET_SUFFIXES,
+    "qwen4_exp_text": EXTENDED_TARGET_SUFFIXES,
 }
 # HF model-class name suffixes stripped before matching the architecture map.
 # Real serving classes are like Qwen2ForCausalLM / Qwen4ExpForCausalLM; the
@@ -168,6 +170,15 @@ def load_artifact(path: str | Path) -> RefusalArtifact:
         loaded_metadata = handle.metadata()
         if loaded_metadata:
             metadata = dict(loaded_metadata)
+    artifact_schema = metadata.get("schema_version")
+    if artifact_schema is None:
+        metadata["schema_version_status"] = "missing"
+    elif artifact_schema != ARTIFACT_SCHEMA_VERSION:
+        msg = (
+            f"artifact {path} schema_version mismatch: expected "
+            f"{ARTIFACT_SCHEMA_VERSION!r}, got {artifact_schema!r}"
+        )
+        raise ValueError(msg)
     hidden_size = metadata.get("hidden_size")
     if hidden_size is not None and int(direction.shape[0]) != int(hidden_size):
         raise ValueError(
@@ -433,6 +444,16 @@ def find_residual_writers(
 def writer_output_width(module: nn.Module) -> int | None:
     if isinstance(module, nn.Linear):
         return int(module.out_features)
+    for attr in ("output_size", "hidden_size"):
+        width = getattr(module, attr, None)
+        if isinstance(width, int) and width > 0:
+            return width
+    for attr in ("down_proj", "out_proj", "o_proj"):
+        child = getattr(module, attr, None)
+        if isinstance(child, nn.Module):
+            width = writer_output_width(child)
+            if width is not None:
+                return width
     for param in module.parameters(recurse=True):
         if param.ndim >= 2 and int(param.shape[0]) > 0:
             return int(param.shape[0])

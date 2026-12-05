@@ -1,0 +1,105 @@
+{
+  "schema": "wsg.capability-matrix/1",
+  "generated_at": "2026-12-05T03:32:30Z",
+  "head": "dfa0ed00269e74b5d5251decc59d228a5cf4e675",
+  "provenance": "lead-executed: /tmp/opencode/final/capabilities.json captured by the lead in the final chain run at dfa0ed0 (2026-12-05T03:32:30Z); DOCUMENTARIAN re-ran the producer at dfa0ed0 on 2026-12-05 and the output is BYTE-IDENTICAL to the embedded payload (diff exit 0). Payload embedded verbatim - records uninterpreted.",
+  "interpretation": {
+    "statuses": {
+      "VERIFIED": "an executed proof pointer exists (test and/or artifact) and the record is constructible only with it; scope note: both VERIFIED records here are machine-local to the verify host (model dir + GPU present) and skip cleanly elsewhere",
+      "AVAILABLE_BUT_UNTESTED": "the code path exists and unit paths may be green, but no codified release proof exists; any one-off evidence quoted in 'limitation' is dated and demarcated from codified proofs",
+      "UNSUPPORTED": "the capability is out of scope for this package by design",
+      "BLOCKED": "an external condition prevents the capability until lifted",
+      "UNAVAILABLE": "the capability cannot be provided in this configuration"
+    },
+    "evidence_classes": "A/B/C1-C4 per acquire/provenance.py:49 - machine-readable class of the carried evidence; null means the record is a transport and the class belongs to the stored evidence (never guessed)",
+    "retention_tiers": {"L0": "transient in-run, not persisted", "L1": "persisted and re-derivable", "L2": "publish-grade persisted provenance"}
+  },
+  "payload": {
+  "schema_version": "1",
+  "capabilities": [
+    {
+      "capability_id": "static_weight_scan",
+      "status": "AVAILABLE_BUT_UNTESTED",
+      "evidence_class": "B",
+      "requires": [
+        "checkpoint_format"
+      ],
+      "retention_tier": "L1",
+      "limitation": "Reads weight matrices directly from the checkpoint artifact (models/loader.py, models/gguf_loader.py, models/safetensors_sampling.py, acquire/layout.py); the evidence is re-derivable from the persisted checkpoint, hence tier L1. Exercised by the unit suite against synthetic fixtures (model_headroom/tests/test_loader.py, test_gguf_loader.py, test_safetensors_sampling.py \u2014 green in this chain); no real-checkpoint scan is codified as a release proof. One-off executed 2026-12-05 against Qwen2.5-VL-3B-Instruct as supporting evidence: weight map 824 tensors, layout prefix='model' container='mlp' 36 layers, sampled model.layers.0.mlp.gate_proj (64, 2048) from parent (11008, 2048). GGUF sub-path requires the [gguf] extra (installed in the verify env; unit-covered).",
+      "proof": null
+    },
+    {
+      "capability_id": "instrumented_forward",
+      "status": "VERIFIED",
+      "evidence_class": "C2",
+      "requires": [
+        "model_load",
+        "checkpoint_format"
+      ],
+      "retention_tier": "L0",
+      "limitation": "Native torch forward hooks via the existing acquire machinery (acquire/activations.capture_ffn_channel_stats): streaming per-channel FFN statistics, O(channels) memory, raw activation tensors never retained, hooks always removed. Targets dense SwiGLU-style FFN containers exposing gate_proj/up_proj; MoE expert interiors are outside this slice. CPU is an honest fallback and the device is recorded per run (no record requires gpu). Measurement is transient in-run (tier L0): no persistence machinery for raw activations is added by this workstream.",
+      "proof": {
+        "test": "model_headroom/tests/test_capabilities_real_model.py::test_native_forward_hooks_capture_real_activations",
+        "artifact": "In-run FFNChannelStats capture on Qwen2.5-VL-3B-Instruct: 108 measurement points across 36 FFN containers x {gate, up, down} from one real tokenized forward; device recorded by the test"
+      }
+    },
+    {
+      "capability_id": "instrumented_backward",
+      "status": "AVAILABLE_BUT_UNTESTED",
+      "evidence_class": "C3",
+      "requires": [
+        "model_load",
+        "checkpoint_format"
+      ],
+      "retention_tier": "L0",
+      "limitation": "Autograd gradient capture through the probe machinery (acquire/probes.py mechanism pytorch_backward); gradients are transient in-run (tier L0). One-off executed 2026-12-05 on Qwen2.5-VL-3B-Instruct as supporting evidence: LM loss 3.290992, forward 0.4s + backward 0.1s on cuda, 434/824 params finite-grad (vision-tower params do not participate in a text-only forward), peak host RSS 4866 MiB, CUDA peak allocated 14755 MiB. Not codified as a repeatable-cheap test: a real-model backward is minutes-scale on CPU and the release chain stays repeatable-cheap.",
+      "proof": null
+    },
+    {
+      "capability_id": "controlled_experiment",
+      "status": "AVAILABLE_BUT_UNTESTED",
+      "evidence_class": "C4",
+      "requires": [
+        "model_load",
+        "checkpoint_format"
+      ],
+      "retention_tier": "L1",
+      "limitation": "Bounded optimizer-step probe (acquire/optimization.run_optimization_probe, mechanism pytorch_one_step): budget-enforced forward/backward/step on a disposable in-memory copy; the source checkpoint is never modified. The result packages as an EvidenceBundle and persists through the existing EvidenceStore machinery (tier L1, re-derivable by re-running the probe). One-off executed 2026-12-05 on Qwen2.5-VL-3B-Instruct as supporting evidence: status=completed in 48.5s, 434/824 finite-grad, 367 params displaced after one SGD step at lr=1e-3 (bf16 sub-ulp rounding explains the non-movers), max displacement 0.3047, budget consumed {1 load, 1 forward, 1 backward}, peak host RSS 4869 MiB. Not codified as a repeatable-cheap test: a real-model step is ~1 minute on GPU and minutes-scale on CPU.",
+      "proof": null
+    },
+    {
+      "capability_id": "offline_evidence_import",
+      "status": "VERIFIED",
+      "evidence_class": null,
+      "requires": [],
+      "retention_tier": "L1",
+      "limitation": "Re-imports persisted evidence bundles via EvidenceBundle.from_dict (bundle_schema_version '1', BUNDLE_SCHEMA_VERSION at 0dd5f99) through the EvidenceStore at 0dd5f99; the persisted bundle is re-derivable (tier L1). This is a transport: the evidence class belongs to the stored evidence and is preserved exactly, so this record yields None \u2014 a class is never guessed. Payload round-trips as JSON: a stored tuple field returns as a list, which is the truth of the wire format.",
+      "proof": {
+        "test": "model_headroom/tests/test_capabilities.py::TestOfflineImportProof::test_persisted_bundle_reimports_in_fresh_process",
+        "artifact": "EvidenceStore artifact (type 'evidence_bundle') persisted from synthetic evidence and rehydrated by from_dict in a fresh torch-blocked subprocess; every carried field (signal_name, provenance_class, evidence_class, mechanism, limitations, payload) asserted by the test"
+      }
+    },
+    {
+      "capability_id": "published_loss_evidence",
+      "status": "AVAILABLE_BUT_UNTESTED",
+      "evidence_class": "B",
+      "requires": [
+        "network"
+      ],
+      "retention_tier": "L2",
+      "limitation": "Metadata-first Hub acquisition (acquire/published.py): lists the repo tree, downloads ONLY the chosen small artifact, never the weights, refuses non-HTTPS, and degrades every failure to an honest 'unavailable' bundle \u2014 nothing is ever fabricated. The bundle is persisted with complete provenance (source URL, revision, class, limitations), hence tier L2 (publish-grade). The mapping is unit-tested offline (model_headroom/tests/test_acquire_published.py). Network path executed one-off 2026-12-05 as supporting evidence: huggingface.co reachable; moeshawky/rae-005-research-evidence degraded honestly to unavailable (HTTP 401 Unauthorized); moeshawky/RockAndEgg-313M-v2 listed 14 files with no training-history artifact and degraded honestly to unavailable. No codified network test exists by workstream law (tests stay network-free). Lineage authentication is an operator attestation and is never inferred.",
+      "proof": null
+    },
+    {
+      "capability_id": "behavioral_inference",
+      "status": "AVAILABLE_BUT_UNTESTED",
+      "evidence_class": "C1",
+      "requires": [],
+      "retention_tier": "L1",
+      "limitation": "Input/output-only behavioral probes (acquire/behavioral.run_behavioral_probe) against an injectable InferenceClient \u2014 never exposes internals (gradients, activations). The result packages as an EvidenceBundle and persists through the existing EvidenceStore machinery (tier L1). Exercised against MockInferenceClient in the unit suite (model_headroom/tests/test_behavioral_probes.py); a real endpoint (SGLang, vLLM, or any submit() client) is a serving process outside this package, so no real-endpoint proof is codified here.",
+      "proof": null
+    }
+  ]
+}
+
+}

@@ -528,6 +528,7 @@ def extract_loss_trajectory(
             applicability=applicability,
             limitations=tuple(limitations),
             assumptions=tuple(dict.fromkeys(assumptions)),
+            evidence_class="B",
         ),
         payload=payload,
     )

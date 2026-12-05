@@ -13,7 +13,7 @@ pip install -e ".[headroom]"   # torch / numpy / safetensors
 pip install -e ".[dev,headroom,gguf]"   # everything
 ```
 
-Requires Python ≥3.12, `torch>=2.15`, `numpy>=2.5.4`. Package version 0.7.0b2 (`pyproject.toml:7`; there is no separate `__version__` in `src/model_headroom/__init__.py` — the single project version is authoritative).
+Requires Python ≥3.12, `torch>=2.15`, `numpy>=2.5.4`. Package version 0.7.04 (`pyproject.toml:7`; there is no separate `__version__` in `src/model_headroom/__init__.py` — the single project version is authoritative).
 `pip install -e .` alone installs the carrier-free base package; the heavy
 scoring deps live in the `headroom` extra, which is what keeps a carrier-only
 install from pulling torch. Entry points: `model-headroom`, `model-headroom-refusal`.
@@ -76,7 +76,7 @@ model-headroom --model-name NAME --model-path PATH \
 
 Exit codes: `0` success, `1` error (bad input, unreadable file, analysis failure), `2` decision-grade not met.
 
-All 31 flags are declared in `src/model_headroom/cli.py:parse_args` (`add_argument` count = 31, measured 2026-11-23) — the list above is grouped, not truncated.
+All 33 flags are declared in `src/model_headroom/cli.py:parse_args` (`add_argument` count = 33, measured at commit `aa91aad`, 2026-12-05) — the list above is grouped, not exhaustive.
 
 ## Signals
 
@@ -92,7 +92,20 @@ All 31 flags are declared in `src/model_headroom/cli.py:parse_args` (`add_argume
 | R-08 | Gradient Coherence | Diagnostic (opt-in `--gradient-diagnostics`) | Cross-batch gradient cosine similarity |
 | R-09 | Gradient Effective Rank | Diagnostic (opt-in `--gradient-diagnostics`) | SVD rank analysis of gradient matrices |
 
-On dense models, R-06 and R-07 are marked `not_applicable` and excluded from the composite score (computed over the 5 universal signals only). On MoE models all 7 signals participate. R-08 and R-09 are computed only with `--gradient-diagnostics` and never affect the headroom score.
+On dense models, R-06 and R-07 are marked `single_expert` (`signals/load_balance.py:84`; `signals/specialization.py:60`,`:96`) and excluded from the composite score (computed over the 5 universal signals only); older docs saying `not_applicable` are drifted — the scoring treatment is identical (both statuses excluded, `analysis/scoring.py:56`), only the label differs. On MoE models all 7 signals participate. R-08 and R-09 are computed only with `--gradient-diagnostics` and never affect the headroom score.
+
+### Status and verdict vocabulary (measured at commit `aa91aad`, 2026-12-05)
+
+| Surface | Vocabulary | Source |
+|---------|-----------|--------|
+| `SignalResult.status` | 12-value literal: `computed`, `skipped`, `not_applicable`, `single_expert`, `expert_count_unknown`, `error`, `insufficient_data`, `degenerate`, `poor_fit`, `zero_weight`, `no_gradient`, `invalid_evidence` | `models/types.py:341-354`; the 13th arm `measured_zero` lands in this release (WS-C) |
+| Gradient-family `signal_status` (R-04/R-08/R-09) | Five-state taxonomy since `8e46dee`: absent evidence → `no_gradient`; **measured** all-zero → `measured_zero` (evidence of no training pressure — never a maximum, never filed as absent); nonfinite → `invalid_evidence`; valid → `computed`; carrier `gradient_status` outside the vocabulary loads as `None`, never laundered | `models/types.py:240`, `:311`, `:327` |
+| Report evidence state (4 values) | `no_applicable_signals`, `insufficient_evidence`, `partial_coverage`, `full_coverage` — headline and evidence cannot be read apart | `analysis/scoring.py:70-73` |
+| Decision grade | measured coverage ≥ 0.70; `--analysis-mode decision_grade` enforces, exit 2 otherwise | `analysis/scoring.py:38` |
+| Paired verdicts (`model-headroom-paired`) | `SUPPORTED` / `REFUTED` / `INCONCLUSIVE` (`paired/decision.py:85`); unknown metric direction is `INCONCLUSIVE`; both directions gate symmetrically (`976015d`) | `paired/decision.py` |
+| Paired coverage reporting | reported as `coverage_gap` (= 1 − fraction of layers measured) — never renamed "uncertainty" | `paired/decision.py:49-50` |
+| Paired memory fields | `declared_memory_budget_gb` carries a **declared** budget; `measured_overhead_gb` is `None` unless a measured value was supplied — a declared budget is not a measured overhead | `paired/decision.py:160-161` |
+| `phase_mode` (governed optimization measurement) | `"train"` while only training-loop forwards ran, `"eval"` once a held-out forward ran under `model.eval()` — a phase label, not a claim about the model's mode at observation assembly | `acquire/optimization.py:231-242`, emitted at `:339` |
 
 ## Architecture Detection
 
@@ -171,7 +184,7 @@ Output: `--output-format {text,json,safetensors,both}` (default `text`);
 
 ## Further Docs
 
-- `PROJECT-ROADMAP.md` — living plan, completed phases 1–4, evidence-gated phases 5–9 (HEAD-pinned design record; see § 3 for measured baseline).
+- `PROJECT-ROADMAP.md` — living plan; Phases 1–5, 11, 12 complete/implemented, Phases 13–20 and M-doc planned, and the 2026-12 release-candidate wave (gradient taxonomy, paired-verdict integrity, evidence interop, capability registry, bounded sampling, golden lock, profiles) recorded in its § 27.
 - `TEST_PROTOCOL.md` — adversarial test protocol, scope, success/failure criteria.
 - `docs/guides/runtime-refusal-ablation.md` — refusal-direction operator guide; the TIER-A live-execution evidence lives there.
 - Contributor constraints: frozen dataclasses, lint→typecheck→test order (see repo README).
@@ -182,19 +195,19 @@ Package source lives at the root as `src/model_headroom/`, under the single
 `sia-hu` project (one `pyproject.toml`, one `uv.lock`, one ruff/mypy/pytest
 config, all verified from the repo root).
 
-Measured 2026-11-23 across the current tree (`find`/`wc`/`grep`; the package grew well beyond the pre-unification counts this table once carried):
+Measured from commit `aa91aad` (2026-12-05; `git ls-tree` / `git show … | wc -l` / `git grep -c` — reproducible against the commit, not the moving tree; the pre-unification counts this table once carried are history, see the roadmap § 3.4 SUPERSEDED table):
 
 | Metric | Value |
 |--------|-------|
-| Source files | 58 `.py` files under `src/model_headroom/` (16,174 lines) |
-| Test files | 72 `test_*.py` files under `model_headroom/tests/` (16,191 lines) |
-| Frozen dataclasses | 25 in `models/types.py` (`@dataclass` count = `frozen=True` count = 25) + 2 in `acquire/provenance.py` |
+| Source files | 60 `.py` files under `src/model_headroom/` (18,085 lines) |
+| Test files | 80 `test_*.py` files under `model_headroom/tests/` (19,020 lines) |
+| Frozen dataclasses | 25 in `models/types.py` (`@dataclass` count = `frozen=True` count = 25) + 2 in `acquire/provenance.py`; 66 frozen records across the whole package |
 | Signal modules | 9 signals + `__init__` (7 core + `gradient_coherence` + `gradient_effective_rank`) |
 | Reporting modules | 2 (`human_report.py`, `json_report.py`) |
-| Analysis modules | `orchestrator.py` (772 lines), `scoring.py` (505 lines) |
-| Model types | `types.py` (413 lines), `loader.py` (1025 lines) |
-| CLI entry | `cli.py` — `model-headroom` command (995 lines) |
-| Test functions | 1061 `def test_*` under `model_headroom/tests/` |
+| Analysis modules | `orchestrator.py` (774 lines), `scoring.py` (505 lines) |
+| Model types | `types.py` (438 lines), `loader.py` (1,098 lines) |
+| CLI entry | `cli.py` — `model-headroom` command (1,020 lines, 33 flags) |
+| Test functions | 1,224 `def test_*` under `model_headroom/tests/` |
 | `py.typed` marker | Present (`src/model_headroom/py.typed`) |
 
 ## Key Conventions

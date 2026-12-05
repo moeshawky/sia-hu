@@ -65,6 +65,22 @@ See `docs/guides/sia-cli.md` and `docs/reference/cli-flags.md`.
 
 ---
 
+## Authority CLI — 2026-12 release surface
+
+New `model-headroom` flags in this release (full history: `docs/model-headroom/PROJECT-ROADMAP.md` § 27):
+
+| Flag | Status | What it does |
+|------|--------|--------------|
+| `--capabilities` | **Landed** (`e70fd42`) | Prints the acquisition-capability registry as a table and exits; no model required. Statuses are evidence-assigned — a `VERIFIED` record carries an executed-proof pointer (`capabilities.py:176`). |
+| `--capabilities-json` | **Landed** (`e70fd42`) | Same registry as JSON (schema version 1); takes precedence over `--capabilities` when both are given (`cli.py:242-254`). |
+| `--profile {static,activity,optimization,paired,historical}` | **Landing in this release** (WS-C, golden-locked at `f9c2325`) | Measurement-profile view: which signals and which evidence classes count (`docs/model-headroom/measurement-ontology.md` § 7). Omitting the flag reproduces the legacy composite byte-identically — the golden suite fails the release if it doesn't. |
+| `--intervention-record PATH` | **Landing in this release** (WS-C) | Path to an `InterventionRecord` JSON, consumed by `--profile paired`; other profiles declare it unconsumed. Load failure: 4-line error, exit 1. |
+
+Exit codes unchanged: `0` success, `1` error, `2` decision-grade not met. The `sia model-headroom`
+dispatch forwards all flags and needed no change.
+
+---
+
 ## Quick start
 
 ```bash

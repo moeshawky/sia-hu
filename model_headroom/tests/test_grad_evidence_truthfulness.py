@@ -49,14 +49,16 @@ class TestSignalNullGradient:
         assert r.z_score is None
         assert r.is_high_pressure is None
 
-    def test_all_zero_gradient_yields_none(self) -> None:
+    def test_all_zero_gradient_is_measured_zero(self) -> None:
+        # FIX-A2 contract change: a measured all-zero gradient reports
+        # measured_zero with ratio 0.0 (a real dead-layer measurement),
+        # distinct from no_gradient (absent evidence) asserted above.
         data = analyze_grad_weight_ratios([_pair(torch.zeros(4, 4))])
         assert len(data) == 1
         r = data[0]
-        assert r.signal_status == "no_gradient"
-        assert r.ratio is None
-        assert r.z_score is None
-        assert r.is_high_pressure is None
+        assert r.signal_status == "measured_zero"
+        assert r.ratio == 0.0
+        assert r.is_high_pressure is False
 
     def test_real_gradient_is_unchanged(self) -> None:
         gradient = torch.ones(4, 4) * 0.5

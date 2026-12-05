@@ -2,7 +2,7 @@
 
 Capture proxy for llama.cpp, ollama, node-llama-cpp, vLLM, and SGLang — logs raw JSONL of all requests/responses before forwarding. Exposes an **OpenAI-compatible API** so any agent using OpenAI client libraries can route through it transparently.
 
-**Version:** 0.7.0b2 (`pyproject.toml:7`) — **Last Verified:** 2026-11-23 UTC
+**Version:** 0.7.04 (`pyproject.toml:7`) — **Last Verified:** 2026-11-23 UTC
 
 ## Quick start
 

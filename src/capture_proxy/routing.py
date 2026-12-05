@@ -6,7 +6,7 @@ Owns: routing/ sidecar artifacts under {base_path}/routing/YYYY-MM-DD/ —
     routed_experts — under the proven carrier key ``sglext`` or, as
     forward-compat fallbacks, ``meta_info`` (SGLang
     --enable-return-routed-experts)
-Depends: std (array, asyncio, base64, binascii, contextlib, json,
+Depends: std (array, asyncio, base64, binascii, json,
     datetime, pathlib)
 Provides: decode_routed_experts, extract_routed_experts_b64,
     parse_routing_shape, DecodedRoutedExperts, RoutedExpertsLogger,
@@ -35,13 +35,35 @@ from __future__ import annotations
 import asyncio
 import base64
 import binascii
-import contextlib
 import json
+import logging
 import re
 from array import array
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, NamedTuple
+
+_logger = logging.getLogger(__name__)
+_routed_experts_write_warned = False
+
+
+def _routed_experts_write_failed(site: str, exc: Exception) -> None:
+    """One-time named warning for a suppressed routed-experts write failure.
+
+    Diagnostic-only: the client response and lossless forward are unaffected;
+    naming the site once per process keeps the hot path cheap while the fault
+    stays operator-visible.
+    """
+    global _routed_experts_write_warned
+    if _routed_experts_write_warned:
+        return
+    _routed_experts_write_warned = True
+    _logger.warning(
+        "routed experts write failed at %s (errno=%s); continuing without that sidecar",
+        site,
+        getattr(exc, "errno", None),
+    )
+
 
 # Suffix of the routing sidecar artifact written beside the raw capture.
 ROUTING_ARTIFACT_SUFFIX = ".routing.json"
@@ -349,7 +371,8 @@ class RoutedExpertsWriter:
                 created_at,
                 raw_base64,
             )
-        except Exception:
+        except Exception as exc:
+            _routed_experts_write_failed("write_async", exc)
             return None
 
     def _write_sync(
@@ -428,5 +451,9 @@ class RoutedExpertsWriter:
     def _on_task_done(self, task: asyncio.Task[Any]) -> None:
         """Drop a finished write task and retrieve its exception, if any."""
         self._pending.discard(task)
-        with contextlib.suppress(Exception):
+        if task.cancelled():
+            return
+        try:
             task.exception()
+        except Exception as exc:
+            _routed_experts_write_failed("write task", exc)

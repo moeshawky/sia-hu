@@ -1,0 +1,96 @@
+{
+  "schema": "wsg.verification-results/1",
+  "head": "dfa0ed00269e74b5d5251decc59d228a5cf4e675",
+  "date": "2026-12-05",
+  "chain": {
+    "note": "Lead-executed final chain at dfa0ed0; exits and key lines preserved from /tmp/opencode/final/chain_summary.txt (2026-12-05T03:32:30Z). Full logs: /tmp/opencode/final/{ruff,fmt,mypy,pytest}.txt.",
+    "commands": [
+      {"command": "ruff check .", "exit": 0, "key_line": "All checks passed! (final/ruff.txt)"},
+      {"command": "ruff format --check .", "exit": 0, "key_line": "256 files already formatted"},
+      {"command": "mypy src/", "exit": 0, "key_line": "Success: no issues found in 83 source files"},
+      {"command": "pytest", "exit": 0, "key_line": "1460 passed, 13 skipped in 21.90s"}
+    ]
+  },
+  "environment": {
+    "python": "3.13.18",
+    "torch": "2.15.0+cu132",
+    "transformers": "5.22.1",
+    "safetensors": "0.8.0",
+    "gguf": "0.19.0",
+    "pytest": "9.2.0",
+    "numpy": "2.5.4",
+    "gpu": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+    "note": "torch version read via torch.__version__ (dist metadata prints bare 2.15.0); versions probed live in /opt/dlami/nvme/sia-hu-verify by this compilation on 2026-12-05 and match the chain-era record in /tmp/opencode/verif/chain_summary.txt."
+  },
+  "skips_13": {
+    "count": 13,
+    "all_pre_existing_env_skips": true,
+    "zero_golden_related": true,
+    "reasons": [
+      {"n": 4, "file": "tests/test_ternary_bonsai_regression.py", "reason": "real Ternary-Bonsai-27B GGUF not present"},
+      {"n": 4, "file": "model_headroom/tests/test_integration_real_models.py", "reason": "models not found: bert-base-uncased, deberta-base, RockAndEgg-313M, laya"},
+      {"n": 3, "file": "model_headroom/tests/test_gguf_loader_legacy.py", "reason": "real GGUF model not present"},
+      {"n": 1, "file": "model_headroom/tests/test_provenance_coverage.py", "reason": "real GGUF model absent"},
+      {"n": 1, "file": "model_headroom/tests/test_device.py", "reason": "CUDA available (CPU-fallback branch test)"}
+    ],
+    "source": "/tmp/opencode/final/chain_summary.txt:15-19 (aggregated); per-line detail /tmp/opencode/verif/skips.txt (identical set at 976015d)"
+  },
+  "coverage": {
+    "model_headroom": "84.0%",
+    "sia": "88.0%",
+    "capture_proxy": "41.9%",
+    "total": "70%",
+    "date": "2026-12-04",
+    "source": "/tmp/opencode/verif/cov2.txt (per-file table; per-package figures independently re-aggregated by this compilation 2026-12-05: model_headroom 6933 stmts 84.0%, capture_proxy 3480 stmts 41.9%, sia 208 stmts 88.0%, all-src 10621/3155 = 70.3% vs report TOTAL 70%)",
+    "fail_under": "none configured — pyproject.toml has no [tool.coverage.report] section (measured 2026-12-05); the figures are disclosed, not enforced"
+  },
+  "golden": {
+    "manifest_path": "model_headroom/tests/golden/MANIFEST.json",
+    "fixtures": ["G1_full_evidence_moe", "G2_weights_only", "G3_all_measured_zero", "G4_mixed_zero", "G5_dense", "G6_empty", "G7_invalid_arms", "G8_synthetic_source"],
+    "golden_base_commit": "0dd5f996d8d03eb147f91113d78d3db54c3563b4",
+    "lock_commit": "f9c2325",
+    "provenance": "generated in a clean worktree at 0dd5f99 (cwd /tmp/opencode/wsc-golden-base) before any profile code existed; MANIFEST pins golden_base_commit and seals every fixture sha256",
+    "falsification_proven_3_ways": [
+      "in-suite control: perturbing DEFAULT_SIGNAL_WEIGHTS must turn the comparison red (f9c2325; re-proven at ebad68e: +0.01 moves 13 frozen paths red)",
+      "out-of-suite source perturbation 0.15->0.16 (effective_rank weight): 49 tests fail, exit 1 (/tmp/opencode/redit-scratchpad.md attack A1a)",
+      "hash-matched tamper (score altered AND manifest sha recomputed consistently): exactly the 6 G2 comparison tests red while the manifest seal stays green — comparison measures, seal verifies (redit attack A1b)"
+    ],
+    "regeneration_provenance": "fresh clone at 0dd5f99 + f9c2325 generator regenerated ALL 8 goldens byte-identical; fixture sha256s + env dict match MANIFEST (redit CHECK A)"
+  },
+  "baselines": {
+    "304e5a8": {
+      "result": "2 failed / 1174 passed / 13 skipped",
+      "the_2_failures": "GGUF ternary-sampling tests, owned by the concurrent fix wave (resolved by 97415db)",
+      "grade": "recorded-grade (INFERRED): preserved from /tmp/opencode/fixa1-scratchpad.md:61 and /tmp/opencode/precision-scratchpad.md:6; not re-measured in this read-only compilation, consistent with the round-1 audit's treatment of historical base-red claims",
+      "trajectory_after": "976015d: 1249P/13S (/tmp/opencode/verif/chain_summary.txt) -> e70fd42-era 1345P -> aa91aad 1363P/53S (53 pre-dated tier-3 goldens going execute) -> 64b845e/b19ced1 1454P/13S (/tmp/opencode/g14-exits.txt, /tmp/opencode/wsg-pytest.exit) -> dfa0ed0 1460P/13S"
+    }
+  },
+  "capability_recheck": "python -m model_headroom --capabilities-json re-run by this compilation at dfa0ed0: exit 0, byte-identical to /tmp/opencode/final/capabilities.json (diff, 2026-12-05)",
+  "artifact_hash_recheck": {
+    "wheel": {"path": "dist/sia_hu-0.7.0b3-py3-none-any.whl", "bytes": 320575, "sha256": "9975552d604ffdf05f86bce91005eedd237e5abeca0e07354736e00cad1e7ffa", "matches_manifest": true},
+    "sdist": {"path": "dist/sia_hu-0.7.0b3.tar.gz", "bytes": 296144, "sha256": "cc2f0ddc4b5f3abcc41bc387ebbe66b62bd6d3b54426d90b6019a454e331f6de", "matches_manifest": true},
+    "method": "sha256sum + stat, run by this compilation 2026-12-05 against dist/ on disk",
+    "caveat": "the dist/ artifacts were BUILT AT b19ced1; dfa0ed0 changed three src/model_headroom files (acquire/provenance.py, analysis/profiles.py, models/safetensors_sampling.py), so publishing the dfa0ed0 line requires a rebuild — hashes re-generate at the tag candidate (PUBLISH-RUNBOOK step 1)"
+  },
+  "provenance_paths": [
+    "/tmp/opencode/final/chain_summary.txt",
+    "/tmp/opencode/final/pytest.txt",
+    "/tmp/opencode/final/ruff.txt",
+    "/tmp/opencode/final/fmt.txt",
+    "/tmp/opencode/final/mypy.txt",
+    "/tmp/opencode/final/capabilities.json",
+    "/tmp/opencode/verif/chain_summary.txt",
+    "/tmp/opencode/verif/cov2.txt",
+    "/tmp/opencode/verif/skips.txt",
+    "/tmp/opencode/g14-exits.txt",
+    "/tmp/opencode/wsg-pytest.exit",
+    "/tmp/opencode/deliverables/ACCEPTANCE-RESULTS.md",
+    "/tmp/opencode/deliverables/acceptance_results.jsonl",
+    "/tmp/opencode/deliverables/PUBLICATION-MANIFEST.json",
+    "/tmp/opencode/redit-scratchpad.md",
+    "/tmp/opencode/diffaudit-scratchpad.md",
+    "/tmp/opencode/guardian-scratchpad.md",
+    "/tmp/opencode/g14close-scratchpad.md",
+    "/tmp/opencode/deliverables-scratchpad.md"
+  ]
+}

@@ -256,3 +256,86 @@ def test_publish_push_failure_stderr_is_redacted(
     assert "push failed" in err
     assert "://***@" in err
     assert "gtok-secret" not in err
+
+
+def test_publish_dirty_before_push_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake_git: _Git, capsys
+):
+    """N-04: clean at initial check, dirty at pre-push re-check → exit 1, no push."""
+    status_calls = {"n": 0}
+
+    def counting_run(cmd, **kwargs):
+        sub = tuple(cmd[1:])
+        if sub == ("status", "--porcelain"):
+            status_calls["n"] += 1
+            # first call (initial check): clean; second (pre-push re-check): dirty
+            out = "" if status_calls["n"] == 1 else " M src/sia/cli.py\n"
+            return subprocess.CompletedProcess(cmd, 0, out, "")
+        return fake_git(cmd, **kwargs)
+
+    monkeypatch.setattr(sia.publish.subprocess, "run", counting_run)
+    _clean_repo(fake_git)
+
+    rc = sia.publish.main([])
+
+    assert rc == 1
+    err = capsys.readouterr().err
+    assert "became dirty before push" in err
+    assert "Commit or stash first, or use --allow-dirty to override" in err
+    # push was never issued because the re-check refused
+    assert not any(c[1:3] == ["push"] for c in fake_git.commands)
+
+
+def test_publish_remote_ref_absent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake_git: _Git, capsys
+):
+    """N-05: ls-remote output lacks refs/heads/main → attributed failure, exit 1."""
+    fake_git.set("status", "--porcelain", rc=0, out="")
+    fake_git.set("symbolic-ref", "--short", "HEAD", rc=0, out="main")
+    fake_git.set("remote", "get-url", "origin", rc=0, out="http://host/moe/sia-hu.git")
+    fake_git.set("push", "-u", "origin", "main", rc=0, out="")
+    fake_git.set("rev-parse", "HEAD", rc=0, out="abc123def456")
+    # ls-remote returns other refs but not the target branch
+    fake_git.set(
+        "ls-remote",
+        "origin",
+        "refs/heads/main",
+        rc=0,
+        out="deadbeef\trefs/heads/other\n",
+    )
+
+    rc = sia.publish.main([])
+
+    assert rc == 1
+    err = capsys.readouterr().err
+    assert "push verification failed" in err
+    assert "refs/heads/main" in err
+    assert "abc123def456" in err
+    assert "<absent>" in err
+
+
+def test_publish_ls_remote_attributed_to_branch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake_git: _Git, capsys
+):
+    """N-05: multi-ref ls-remote attributes SHA to the target branch line."""
+    fake_git.set("status", "--porcelain", rc=0, out="")
+    fake_git.set("symbolic-ref", "--short", "HEAD", rc=0, out="main")
+    fake_git.set("remote", "get-url", "origin", rc=0, out="http://host/moe/sia-hu.git")
+    fake_git.set("push", "-u", "origin", "main", rc=0, out="")
+    fake_git.set("rev-parse", "HEAD", rc=0, out="abc123def456")
+    # target branch is NOT the first line; SHA must be attributed correctly
+    fake_git.set(
+        "ls-remote",
+        "origin",
+        "refs/heads/main",
+        rc=0,
+        out="deadbeef\trefs/heads/other\nabc123def456\trefs/heads/main\n",
+    )
+
+    rc = sia.publish.main([])
+
+    assert rc == 0
+    out = capsys.readouterr().out
+    assert (
+        "ok: push verified — remote refs/heads/main == local HEAD abc123def456" in out
+    )

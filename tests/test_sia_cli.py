@@ -54,10 +54,22 @@ def test_sia_cli_help_lists_all_six_subcommands(capsys):
 
 
 def test_sia_cli_forwards_and_propagates_rc():
-    """RC propagates from the lazily imported sub-main (src/sia/cli.py:103-107)."""
-    sentinel = SimpleNamespace(main=lambda args=None: 7)
+    """RC and forwarded argv propagate to the lazily imported sub-main (src/sia/cli.py:103-107)."""
+    captured: dict[str, object] = {}
+    sentinel = SimpleNamespace(
+        main=lambda args=None: (captured.setdefault("args", args), 7)[1]
+    )
     with patch.object(cli_mod.importlib, "import_module", return_value=sentinel):
-        assert cli_mod.main(["doctor"]) == 7
+        assert cli_mod.main(["doctor", "--extra", "flag"]) == 7
+    assert captured["args"] == ["--extra", "flag"], (
+        f"forwarded argv not pinned: {captured.get('args')!r}"
+    )
+
+
+def test_sia_cli_version_exits_0(capsys):
+    """sia --version prints __version__ and exits 0 (src/sia/cli.py:--version)."""
+    assert cli_mod.main(["--version"]) == 0
+    assert capsys.readouterr().out.strip() == cli_mod.__version__
 
 
 def test_sia_cli_lazy_import_keeps_help_light():

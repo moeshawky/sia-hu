@@ -203,6 +203,6 @@ class TestRankProvenanceSemantics:
                 [torch.randn(4, 4)], layer_names=["a", "b"]
             )
 
-    def test_scalar_gradient_degenerate_not_rank(self) -> None:
+    def test_scalar_gradient_no_gradient_not_rank(self) -> None:
         out = analyze_gradient_effective_ranks([torch.tensor(0.5)])
-        assert out[0].signal_status == "degenerate"
+        assert out[0].signal_status == "no_gradient"

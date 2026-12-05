@@ -16,8 +16,15 @@ import importlib
 import sys
 from typing import TYPE_CHECKING
 
+from model_headroom.version import resolve_software_version
+
 if TYPE_CHECKING:
     from collections.abc import Callable
+
+#: sia release version: resolved from installed ``sia-hu`` distribution
+#: metadata, falling back to the release literal only when metadata is
+#: absent (see :mod:`model_headroom.version`; consistency is tested).
+__version__ = resolve_software_version().version
 
 #: (subcommand name, importable module, attribute name of main, help text)
 _SUBCOMMANDS = (
@@ -90,6 +97,10 @@ def main(args: list[str] | None = None) -> int:
         return 2
     if args[0] in ("--help", "-h"):
         parser.print_help()
+        return 0
+
+    if args[0] in ("--version", "-V"):
+        print(__version__)
         return 0
 
     command = args[0]

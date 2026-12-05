@@ -340,7 +340,11 @@ class _GGUFFallbackReader:
         for qname, (block_size, type_size) in _PRISM_QUANT_SIZES.items():
             ok = True
             for t in unknown:
-                rows, cols = int(t.shape[0]), int(t.shape[1])
+                shape = t.shape
+                if len(shape) < 2:
+                    ok = False
+                    break
+                rows, cols = int(shape[0]), int(shape[1])
                 n_elems = rows * cols
                 if n_elems * type_size // block_size != t.byte_length:
                     ok = False
@@ -351,8 +355,10 @@ class _GGUFFallbackReader:
             bits = None
             if unknown:
                 t = unknown[0]
-                rows, cols = int(t.shape[0]), int(t.shape[1])
-                bits = t.byte_length * 8 / (rows * cols)
+                shape = t.shape
+                if len(shape) >= 2:
+                    rows, cols = int(shape[0]), int(shape[1])
+                    bits = t.byte_length * 8 / (rows * cols)
             raise _GGUFLoadError(
                 error_type="invalid_gguf",
                 message=(
@@ -806,28 +812,29 @@ def _dequantize_gguf_tensor(
     return None
 
 
-def extract_gguf_weight_sample(
+def _extract_gguf_weight_sample_core(
     gguf_path: str | Path,
     tensor_name: str,
-    max_rows: int = 256,
-    seed: int = 42,
-    device: str = "cpu",
-) -> torch.Tensor | None:
-    """Bounded deterministic row sampling of a single GGUF weight tensor.
+    max_rows: int,
+    seed: int,
+    device: str,
+) -> tuple[torch.Tensor, int] | None:
+    """Dequantize one GGUF tensor, sample deterministic rows, and declare the peak.
 
-    Reads one tensor at a time, dequantizes it, samples deterministic rows, and returns
-    a 2-D float32 torch.Tensor. Never loads the full model into CPU RAM.
+    Returns ``(sample, peak_bytes)`` where ``peak_bytes = rows * cols * 4`` is the
+    declared size of the full dequantized float32 materialisation. The row cap
+    bounds the OUTPUT; it does not bound the read peak, because the mechanism
+    dequantizes the entire tensor before row selection.
 
     Input:
         gguf_path: Path to a .gguf file.
         tensor_name: Full tensor name (e.g. "blk.0.ffn_gate_exps.0.weight").
-        max_rows: Upper bound on sampled rows (default 256).
+        max_rows: Upper bound on sampled rows.
         seed: Deterministic RNG seed (same seed → same rows).
-    Output (success):
-        2-D torch.Tensor, dtype=float32, shape [sampled_rows, cols].
+        device: Device the sampled rows are returned on.
+    Output (success): ``(sample, peak_bytes)``; sample is 2-D float32.
     Output (not found / error): None.
     Invariants:
-        - Output is 2-D float32 on CPU.
         - Sampled rows are whole rows; block alignment is a property of the column axis.
         - Same (gguf_path, tensor_name, max_rows, seed) → same rows.
     Dependencies: Requires gguf and torch. Reads file at gguf_path.
@@ -854,6 +861,8 @@ def extract_gguf_weight_sample(
         rows, cols = _validate_tensor_shape(getattr(target, "shape", None))
     except ValueError:
         return None
+
+    peak_bytes = rows * cols * 4
 
     qtype_name = _tensor_qtype_name(target)
     if qtype_name is None:
@@ -918,4 +927,74 @@ def extract_gguf_weight_sample(
     chosen = rng.choice(candidates, size=n_take, replace=False)
     chosen = np.sort(chosen)
     sample = weight[chosen]
-    return sample.float().to(device)
+    return sample.float().to(device), peak_bytes
+
+
+def extract_gguf_weight_sample(
+    gguf_path: str | Path,
+    tensor_name: str,
+    max_rows: int = 256,
+    seed: int = 42,
+    device: str = "cpu",
+) -> torch.Tensor | None:
+    """Deterministic row sampling of a single GGUF weight tensor.
+
+    Reads one tensor at a time and never loads the full model into CPU RAM. It
+    does, however, dequantize the ENTIRE sampled tensor before row selection, so
+    the read peak is ``rows * cols * 4`` bytes (the full float32 materialisation)
+    regardless of ``max_rows``. The row cap bounds the OUTPUT sample, not the read
+    peak. Use :func:`extract_gguf_weight_sample_with_peak` to surface that declared
+    cost so a budget claim can be checked against the mechanism.
+
+    Input:
+        gguf_path: Path to a .gguf file.
+        tensor_name: Full tensor name (e.g. "blk.0.ffn_gate_exps.0.weight").
+        max_rows: Upper bound on sampled rows (default 256).
+        seed: Deterministic RNG seed (same seed → same rows).
+    Output (success):
+        2-D torch.Tensor, dtype=float32, shape [sampled_rows, cols].
+    Output (not found / error): None.
+    Invariants:
+        - Output is 2-D float32 on CPU.
+        - Sampled rows are whole rows; block alignment is a property of the column axis.
+        - Same (gguf_path, tensor_name, max_rows, seed) → same rows.
+    Dependencies: Requires gguf and torch. Reads file at gguf_path.
+    """
+    sampled = _extract_gguf_weight_sample_core(
+        gguf_path, tensor_name, max_rows, seed, device
+    )
+    return None if sampled is None else sampled[0]
+
+
+def extract_gguf_weight_sample_with_peak(
+    gguf_path: str | Path,
+    tensor_name: str,
+    max_rows: int = 256,
+    seed: int = 42,
+    device: str = "cpu",
+) -> tuple[torch.Tensor, int] | None:
+    """Sample rows from one GGUF weight tensor and declare the dequantization peak.
+
+    Identical sampling to :func:`extract_gguf_weight_sample`, but also returns the
+    declared peak read cost ``rows * cols * 4`` (the full float32 dequantisation
+    materialisation). The value is computed from tensor metadata, not measured; it
+    is the honest peak the mechanism pays even though ``max_rows`` caps only the
+    returned sample.
+
+    Input:
+        gguf_path: Path to a .gguf file.
+        tensor_name: Full tensor name (e.g. "blk.0.ffn_gate_exps.0.weight").
+        max_rows: Upper bound on sampled rows (default 256).
+        seed: Deterministic RNG seed (same seed → same rows).
+        device: Device the sampled rows are returned on.
+    Output (success): ``(sample, peak_bytes)``; sample is 2-D float32.
+    Output (not found / error): None.
+    Invariants:
+        - Same (gguf_path, tensor_name, max_rows, seed) → same rows as
+          :func:`extract_gguf_weight_sample`.
+        - ``peak_bytes`` is a declared cost from tensor metadata, not a measurement.
+    Dependencies: Requires gguf and torch. Reads file at gguf_path.
+    """
+    return _extract_gguf_weight_sample_core(
+        gguf_path, tensor_name, max_rows, seed, device
+    )

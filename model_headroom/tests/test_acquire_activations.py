@@ -254,3 +254,25 @@ def test_stats_frozen() -> None:
         raise AssertionError("mutation of a frozen dataclass must raise")
     except dataclasses.FrozenInstanceError:
         pass
+
+
+def test_capture_populates_tokens_per_row_provenance() -> None:
+    """FIX-E1: _finalize records tokens_per_row=1 for every captured branch."""
+    torch.manual_seed(5)
+    model = _FakeModel()
+    inputs = {"input_ids": torch.randint(0, 100, (2, 5))}
+    stats = capture_ffn_channel_stats(model, inputs)
+    assert stats, "expected at least one captured branch"
+    for branch_stats in stats.values():
+        # Each folded activation row is exactly one token position, so the
+        # streaming accumulator records tokens_per_row == 1.
+        assert branch_stats.tokens_per_row == 1
+
+
+def test_ffn_channel_stats_new_fields_are_additive() -> None:
+    """FIX-E1: the new provenance fields default to None, preserving old call sites."""
+    stats = _stats_from_tensor(torch.randn(2, 3, 4), "l", "up")
+    # The helper constructs FFNChannelStats without the new fields; they must
+    # default to None rather than raising a missing-argument error.
+    assert stats.input_dtype is None
+    assert stats.tokens_per_row is None

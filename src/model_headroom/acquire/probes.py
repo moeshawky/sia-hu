@@ -35,10 +35,29 @@ ProbeMechanism = Literal[
     "existing_artifact",
 ]
 
+# Per-op consumption counts reported by an execute callable. Keys are optional;
+# a missing or None key means "no consumption of that kind".
+Consumption = dict[str, int | None]
+
+# An execute callable returns observations, optionally paired with the
+# consumption it incurred. Any matches ProbeResult.observations (pre-existing).
+ExecuteResult = dict[str, Any] | tuple[dict[str, Any], Consumption]
+
 
 @dataclass(frozen=True)
 class ProbeBudget:
-    """Hard resource bounds for a probe execution."""
+    """Resource bounds for a probe execution.
+
+    Enforcement boundary: BudgetTracker gates max_seconds, max_model_loads,
+    max_forward_passes, and max_backward_passes — each is checked before
+    every runner-governed operation and after the execute callable returns,
+    and a zero bound forbids that operation entirely (no execution,
+    inconclusive result). max_grad_bytes and max_activation_bytes are
+    declared only: they are validated at construction and echoed into
+    observations.budget.limits, never charged and never gated. An opaque
+    execute body is not preemptible mid-call; its reported consumption is
+    reconciled against the enforced bounds when it returns.
+    """
 
     max_seconds: float | None = None
     max_model_loads: int = 1
@@ -46,6 +65,99 @@ class ProbeBudget:
     max_backward_passes: int | None = None
     max_grad_bytes: int | None = None
     max_activation_bytes: int | None = None
+
+    def __post_init__(self) -> None:
+        if self.max_seconds is not None and self.max_seconds < 0:
+            raise ValueError("max_seconds must be non-negative")
+        if self.max_model_loads < 0:
+            raise ValueError("max_model_loads must be non-negative")
+        if self.max_forward_passes is not None and self.max_forward_passes < 0:
+            raise ValueError("max_forward_passes must be non-negative")
+        if self.max_backward_passes is not None and self.max_backward_passes < 0:
+            raise ValueError("max_backward_passes must be non-negative")
+        if self.max_grad_bytes is not None and self.max_grad_bytes < 0:
+            raise ValueError("max_grad_bytes must be non-negative")
+        if self.max_activation_bytes is not None and self.max_activation_bytes < 0:
+            raise ValueError("max_activation_bytes must be non-negative")
+
+
+class BudgetTracker:
+    """Accumulates runner-governed consumption and checks it against a budget.
+
+    The runner records each load/forward/backward it performs and asks
+    ``can_afford`` before the next operation, so a zero bound stops execution
+    before the operation runs rather than after.
+    """
+
+    def __init__(self, budget: ProbeBudget, start: float) -> None:
+        self._budget = budget
+        self._start = start
+        self._loads = 0
+        self._forwards = 0
+        self._backwards = 0
+
+    def record(self, consumption: Consumption) -> None:
+        self._loads += consumption.get("model_loads") or 0
+        self._forwards += consumption.get("forward_passes") or 0
+        self._backwards += consumption.get("backward_passes") or 0
+
+    def _exceeded(self) -> str | None:
+        budget = self._budget
+        if budget.max_seconds is not None:
+            elapsed = monotonic() - self._start
+            if elapsed >= budget.max_seconds:
+                return f"budget: max_seconds {budget.max_seconds} reached"
+        if budget.max_model_loads is not None and self._loads > budget.max_model_loads:
+            return f"budget: max_model_loads {budget.max_model_loads} exceeded"
+        if (
+            budget.max_forward_passes is not None
+            and self._forwards > budget.max_forward_passes
+        ):
+            return f"budget: max_forward_passes {budget.max_forward_passes} exceeded"
+        if (
+            budget.max_backward_passes is not None
+            and self._backwards > budget.max_backward_passes
+        ):
+            return f"budget: max_backward_passes {budget.max_backward_passes} exceeded"
+        return None
+
+    def check(self) -> str | None:
+        """Return a stop reason if consumption already exceeds the budget."""
+        return self._exceeded()
+
+    def can_afford(
+        self,
+        *,
+        model_loads: int = 0,
+        forward_passes: int = 0,
+        backward_passes: int = 0,
+    ) -> str | None:
+        """Return a stop reason if the next operation would exceed the budget."""
+        budget = self._budget
+        if (
+            budget.max_model_loads is not None
+            and self._loads + model_loads > budget.max_model_loads
+        ):
+            return f"budget: max_model_loads {budget.max_model_loads} exceeded"
+        if (
+            budget.max_forward_passes is not None
+            and self._forwards + forward_passes > budget.max_forward_passes
+        ):
+            return f"budget: max_forward_passes {budget.max_forward_passes} exceeded"
+        if (
+            budget.max_backward_passes is not None
+            and self._backwards + backward_passes > budget.max_backward_passes
+        ):
+            return f"budget: max_backward_passes {budget.max_backward_passes} exceeded"
+        return self._exceeded()
+
+    @property
+    def consumed(self) -> dict[str, int]:
+        return {
+            "model_loads": self._loads,
+            "forward_passes": self._forwards,
+            "backward_passes": self._backwards,
+        }
 
 
 @dataclass(frozen=True)
@@ -135,53 +247,30 @@ def _set_seed(seed: int) -> None:
 
 def run_probe(
     spec: ProbeSpec,
-    execute: Callable[[], dict[str, Any]] | None = None,
+    execute: Callable[[], ExecuteResult] | None = None,
 ) -> ProbeResult:
     """Execute one probe within its declared budget and contract.
 
     Parameters:
         spec: The immutable probe contract.
-        execute: Optional callable producing raw observations. When provided,
+        execute: Optional callable producing raw observations. It returns the
+            observations dict, or a ``(observations, consumption)`` pair whose
+            consumption maps ``model_loads`` / ``forward_passes`` /
+            ``backward_passes`` to the counts incurred. When provided,
             run_probe wraps it with seed, timing, budget, provenance, and
-            stopping enforcement. When omitted, the caller must have already
-            bound execution into spec via acquisition_mechanism-specific logic
-            elsewhere.
+            stopping enforcement. When omitted, no measurement is taken and the
+            result is inconclusive.
 
-    Returns a ProbeResult. A probe that cannot complete within budget or that
-    raises is reported as failed/inconclusive with stopping_reason set — never
-    silently converted into a negative scientific finding.
+    Returns a ProbeResult. ``completed`` requires at least one measurement and
+    no violated bound. A probe that cannot complete within budget, takes no
+    measurement, or raises is reported as inconclusive/failed with
+    stopping_reason set — never silently converted into a negative finding.
     """
     _set_seed(spec.seed)
     start = monotonic()
-    model_loads = 0
-    forward_passes = 0
-    backward_passes = 0
+    tracker = BudgetTracker(spec.budget, start)
 
-    def check_budget() -> str | None:
-        if spec.budget.max_seconds is not None:
-            elapsed = monotonic() - start
-            if elapsed >= spec.budget.max_seconds:
-                return f"budget: max_seconds {spec.budget.max_seconds} reached"
-        if (
-            spec.budget.max_model_loads is not None
-            and model_loads > spec.budget.max_model_loads
-        ):
-            return f"budget: max_model_loads {spec.budget.max_model_loads} exceeded"
-        if (
-            spec.budget.max_forward_passes is not None
-            and forward_passes > spec.budget.max_forward_passes
-        ):
-            return (
-                f"budget: max_forward_passes {spec.budget.max_forward_passes} exceeded"
-            )
-        if (
-            spec.budget.max_backward_passes is not None
-            and backward_passes > spec.budget.max_backward_passes
-        ):
-            return f"budget: max_backward_passes {spec.budget.max_backward_passes} exceeded"
-        return None
-
-    stop_reason = check_budget()
+    stop_reason = tracker.check()
     if stop_reason is not None:
         return ProbeResult(
             probe_id=spec.probe_id,
@@ -195,11 +284,19 @@ def run_probe(
 
     observations: dict[str, Any] = {}
     error: str | None = None
-    status: ProbeStatus = "completed"
+    status: ProbeStatus = "inconclusive"
+    measured = False
 
     try:
         if execute is not None:
-            observations = execute()
+            produced = execute()
+            if isinstance(produced, tuple):
+                observations, consumption = produced
+            else:
+                observations = produced
+                consumption = {}
+            tracker.record(consumption)
+            measured = bool(observations)
         else:
             observations = {"mechanism": spec.acquisition_mechanism, "executed": False}
     except Exception as exc:
@@ -207,9 +304,14 @@ def run_probe(
         status = "failed"
 
     duration = monotonic() - start
-    stop_reason = check_budget()
-    if stop_reason is not None and status == "completed":
-        status = "inconclusive"
+    stop_reason = tracker.check()
+    if status != "failed":
+        if stop_reason is not None:
+            status = "inconclusive"
+        elif measured:
+            status = "completed"
+        else:
+            status = "inconclusive"
 
     provenance = EvidenceProvenance(
         provenance_class="locally_measured",

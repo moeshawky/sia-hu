@@ -22,11 +22,18 @@ if TYPE_CHECKING:
 def compute_gradient_effective_rank(
     # Singular values are normalized to a probability distribution before entropy;
     # the upper bound on rank is min of rows and cols; rank is clamped to [1.0, full_rank].
-    gradient: torch.Tensor,
+    gradient: torch.Tensor | None,
     device: str = "cpu",
 ) -> GradientEffectiveRankReport:
-    """Compute effective rank of a gradient tensor using SVD spectral entropy. Reports rank, entropy, and percentile thresholds."""
-    if gradient.ndim < 2:
+    """Compute effective rank of a gradient tensor using SVD spectral entropy. Reports rank, entropy, and percentile thresholds.
+
+    State taxonomy: ``no_gradient`` when the tensor is absent or carries no
+    matrix evidence (ndim < 2); ``measured_zero`` for a present all-zero
+    gradient (a measured dead layer, never collapsed into no_gradient);
+    ``invalid_evidence`` for nonfinite values; ``degenerate`` for a
+    rank-deficient but finite matrix; ``computed`` otherwise.
+    """
+    if gradient is None or gradient.ndim < 2:
         return GradientEffectiveRankReport(
             rank=1.0,
             entropy=0.0,
@@ -35,7 +42,20 @@ def compute_gradient_effective_rank(
             r95=1,
             r99=1,
             spectral_entropy=0.0,
-            signal_status="degenerate",
+            signal_status="no_gradient",
+        )
+
+    if not bool(torch.isfinite(gradient).all()):
+        return GradientEffectiveRankReport(
+            rank=1.0,
+            entropy=0.0,
+            r50=0,
+            r90=0,
+            r95=0,
+            r99=0,
+            spectral_entropy=0.0,
+            signal_status="invalid_evidence",
+            error_message="nonfinite gradient values (nan/inf)",
         )
 
     if gradient.abs().sum() == 0:
@@ -47,7 +67,7 @@ def compute_gradient_effective_rank(
             r95=1,
             r99=1,
             spectral_entropy=0.0,
-            signal_status="degenerate",
+            signal_status="measured_zero",
         )
 
     try:
@@ -144,10 +164,11 @@ def analyze_gradient_effective_ranks_for_pairs(
 
     Returns ``(layer_name, report)`` tuples in input order so every rank keeps
     its provenance — the same attribution semantics as R-08 coherence, which
-    additionally requires all batches to share one layer name.
+    additionally requires all batches to share one layer name. An absent
+    gradient yields an explicit ``no_gradient`` record (same shape as every
+    other record), never a silently omitted pair.
     """
     return [
         (p.layer_name, compute_gradient_effective_rank(p.gradient, device=device))
         for p in pairs
-        if p.gradient is not None
     ]

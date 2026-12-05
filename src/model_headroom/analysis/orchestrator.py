@@ -8,6 +8,11 @@ import time
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, cast
 
+from model_headroom.analysis.profiles import (
+    compute_profile_view,
+    legacy_measured_zero_disclosures,
+    resolve_profile,
+)
 from model_headroom.analysis.scoring import (
     EVIDENCE_STATE_FULL,
     NEUTRAL_PRIOR,
@@ -49,6 +54,8 @@ from model_headroom.signals.specialization import analyze_specialization
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from model_headroom.analysis.intervention_record import InterventionRecord
+    from model_headroom.analysis.profiles import MeasurementProfile, ProfileSpec
     from model_headroom.models.types import GradWeightRatio
 
 _COVERAGE_REFERENCE = 0.2
@@ -204,6 +211,8 @@ def run_analysis(
     weight_samples: list[Any] | None = None,
     device: str | None = None,
     probe_evidence: list[EvidenceBundle] | None = None,
+    profile: MeasurementProfile | None = None,
+    intervention_record: InterventionRecord | None = None,
 ) -> HeadroomReport:
     """Execute all applicable headroom signals and produce a composite report.
     Resolves model type (auto-detect or override), dispatches 7 signal functions
@@ -218,7 +227,17 @@ def run_analysis(
     provided, matching how effective_rank/grad_weight_ratio/dead_neurons are stamped
     from weight_pairs / mlp_source_type. Defaults to "unavailable" when not supplied,
     preserving existing behavior for callers that omit them.
+
+    profile selects a WS-C measurement profile (see analysis.profiles): an additive
+    metadata view over the completed report — measurement_profile, profile_view —
+    with profile-scoped coverage, gaps, and measured-zero disclosures. The default
+    None leaves every legacy field byte-identical. intervention_record feeds the
+    paired profile only; under any other profile it is disclosed in the view gaps,
+    never dropped. When any measured_zero is present in the evidence, metadata
+    carries measured_zero_disclosures on every path (F3 disclosure; additive key,
+    numerics unchanged).
     """
+    spec = resolve_profile(profile)
     signals: list[SignalResult] = []
 
     resolved_architecture = architecture or detect_architecture(model_path)
@@ -252,6 +271,8 @@ def run_analysis(
             "loss_function": gradient_provenance.loss_function,
             "source_type": gradient_provenance.source_type,
             "verification_status": gradient_provenance.verification_status,
+            "gradient_status": gradient_provenance.gradient_status,
+            "gradient_status_raw": gradient_provenance.gradient_status_raw,
         }
 
     if weight_pairs_source_type is None and gradient_provenance is not None:
@@ -758,7 +779,7 @@ def run_analysis(
     report_metadata["composite_measured_weight"] = coverage.measured_weight
     recommendations = generate_recommendations(report)
 
-    return HeadroomReport(
+    final_report = HeadroomReport(
         model_name=model_name,
         model_path=model_path,
         timestamp=report.timestamp,
@@ -770,3 +791,40 @@ def run_analysis(
         analysis_mode=resolved_mode,
         decision_grade=coverage.decision_grade,
     )
+    _stamp_profile_metadata(
+        final_report,
+        spec,
+        intervention_record=intervention_record,
+    )
+    return final_report
+
+
+def _stamp_profile_metadata(
+    report: HeadroomReport,
+    spec: ProfileSpec | None,
+    *,
+    intervention_record: InterventionRecord | None,
+) -> None:
+    """Stamp additive WS-C profile metadata onto a completed report.
+
+    Legacy fields are read-only here: every legacy computation has already run
+    under its frozen rules and is never recomputed under profile rules. The
+    measured-zero disclosure is profile-independent (F3); the measurement_profile
+    and profile_view keys appear only when a profile was requested.
+    """
+    metadata = report.metadata
+    disclosures = legacy_measured_zero_disclosures(report)
+    if disclosures:
+        metadata["measured_zero_disclosures"] = disclosures
+    if spec is None:
+        return
+    metadata["measurement_profile"] = spec.name
+    view = compute_profile_view(report, spec, intervention_record=intervention_record)
+    view_dict = view.to_dict()
+    if intervention_record is not None and spec.name != "paired":
+        note = (
+            "note: intervention record supplied; profile "
+            f"'{spec.name}' does not consume it"
+        )
+        view_dict["gaps"] = [*list(view_dict["gaps"]), note]
+    metadata["profile_view"] = view_dict

@@ -15,7 +15,7 @@ Model Headroom Analyzer — 7 core signals + 2 opt-in gradient diagnostics for
 training headroom on MoE and dense models. Python package, strict types, 25 frozen
 dataclasses in `models/types.py` (27 including `acquire/provenance.py`).
 
-**Version:** 0.7.0b2 (`pyproject.toml:7` — single project version, no separate `__version__`) — the authority half of sia-hu. Scores; never proxies.
+**Version:** 0.7.04 (`pyproject.toml:7` — single project version, no separate `__version__`) — the authority half of sia-hu. Scores; never proxies.
 
 ---
 

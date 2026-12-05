@@ -32,9 +32,9 @@ tools/
 # Non-source text
 !*.md
 !*.log
-!*.toml
-!*.yaml
-!*.yml
+!**/*.toml
+!**/*.yaml
+!**/*.yml
 
 # VCS / editor
 !.git/**

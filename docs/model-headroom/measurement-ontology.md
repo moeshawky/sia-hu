@@ -51,7 +51,7 @@ prohibitions, each with the measured instance that motivates it:
 | R-01 loss saturation | Optimization | Needs (tokens_trained, validation_loss); train-split loss is NOT a substitute |
 | R-02 growth factor | Optimization | Needs isoFLOP triplets; structurally impossible from one checkpoint (see `evidence-provenance.md`) |
 | R-03 effective rank | Structure | Weight matrices only; sampled vs exact must stay labeled |
-| R-04 gradient/weight ratio | Optimization | Needs real ∂L/∂W; a zero gradient is evidence of no training pressure, scored as `no_gradient`, never as a maximum (A-1) |
+| R-04 gradient/weight ratio | Optimization | Needs real ∂L/∂W; a **measured** zero gradient is evidence of no training pressure — it carries the `measured_zero` arm (commit `8e46dee`), never scored as a maximum (A-1 refined); *absent* gradient evidence is the distinct `no_gradient` arm |
 | R-05 dead neurons | Activity | Needs forward-pass activations; activity-based criterion (never fires = max |x| is 0) |
 | R-06 load balance | Activity | Needs a routing histogram; SGLang-only source (hard constraint) |
 | R-07 specialization | Structure (weak) / Activity (strong) | Pairwise expert cosine from weight vectors is a structure proxy; activation-weighted specialization needs inference |
@@ -167,6 +167,84 @@ by milestone M-doc, not here.
   (GAP-3 resolved, `"visual"` substring); BERT-family naming is Phase 5
   (COMPLETED); DeBERTa naming is P6 UNKNOWN — implemented, never verified against
   a real model.
+
+## 7. Measurement profiles — the five classes, projected
+
+**Status: implemented in this release (WS-C).** The registry below is committed with the WS-C
+feature wave; at the time of writing `analysis/profiles.py` exists in the working tree
+(`PROFILE_REGISTRY` at `profiles.py:97-153`) and the orchestrator/CLI wiring lands in the same
+release — the lead verifies at integration. The design record is
+`/tmp/opencode/wsc-design.md` (transient; the code and this section are durable).
+
+A **profile is a VIEW — a projection of the five ontology classes of § 1, never a sixth class
+and never a new taxonomy.** Each profile declares which signals and which evidence classes
+count for its scope; everything else is named as out of scope, never silently dropped. Profiles
+exist to structurally enforce the § 2 never-conflate rule at scoring time: a static view cannot
+present C3 backward-pass evidence as a Structure claim, because the registry rejects it by
+name — the rejection keys on **established** classes only; classless (class-None) evidence
+enters every profile's scope gap-disclosed, per the `C-none` sentinel below.
+
+**Profiles never own weights.** Every profile inherits `DEFAULT_SIGNAL_WEIGHTS`
+(`analysis/scoring.py:28-36`) untouched and renormalizes over its in-scope weight with the same
+exclusion semantics as the legacy composite (`_EXCLUDED_STATUSES`, `scoring.py:56`). The legacy
+composite (no `--profile` flag) remains the default and is golden-locked byte-identical
+(`model_headroom/tests/golden/`, base commit `0dd5f99`, committed at `f9c2325`).
+
+| Profile | Ontology class projected | Admits signals | Admits evidence classes | Measured-zero policy | Grade cap |
+|---------|--------------------------|----------------|-------------------------|----------------------|-----------|
+| `static` | Structure | R-03, R-07 | `C-none`, `B` | neutral + disclosed | full |
+| `activity` | Activity | R-05, R-06, R-07 | `C1`, `C2`, `B` | counted | full |
+| `optimization` | Optimization | R-01, R-02, R-04 | `B`, `C3`, `C4` | counted | full |
+| `paired` | Observed intervention response | R-04 (chain-complete) | `B`, `C4` | counted | full |
+| `historical` | Optimization trajectory read from historical artifacts | R-01, R-02 | `A`, `B` | neutral + disclosed | diagnostic-only |
+
+Registry source: `profiles.py:97-153` (five frozen `ProfileSpec` entries). R-08/R-09 stay
+diagnostic-only in every profile — never in a composite, never in coverage (the
+`orchestrator.py` precedent; § 3 rows for R-08/R-09).
+
+**The `C-none` sentinel.** `acquire/provenance.py:49` defines the machine-readable evidence
+classes `A, B, C1–C4`; a direct checkpoint read (local safetensors / GGUF sampling, provenance
+`exact_checkpoint`) carries **no probe mechanism and therefore no class** — `evidence_class
+is None`, and per `provenance.py:91` the class is never guessed. `C-none` is the *profile-layer
+name* for that honest absence, and it is a **documentation sentinel, not a runtime value**:
+`_established_class` (`analysis/profiles.py:207-215`) accepts only `A, B, C1–C4`, so no
+evidence entry can ever equal `C-none` and the token participates in no runtime comparison.
+The admission gate keys on **established** classes alone: an entry whose established class
+the profile does not admit is refused by name (`out_of_profile`, `profiles.py:432-446`); an
+entry whose class is not established — a direct read, or a probe of unknown mechanism —
+**enters every profile's signal scope**, and where its signal was computed from a measured
+source it is disclosed there as a `not_established` gap (`profiles.py:448-453`), never
+silently. The `static` row's `C-none` therefore states which evidence a bare weight read is
+documentationally equivalent to; it is not an enforcement claim. This is the executed
+behavior the G14 round-2 audit measured (direct-read specialization counted under `activity`
+at coverage 0.3333, disclosed via a "class not established" gap), and it is consistent with
+the rule below: an unestablished class on a measured signal is an advisory gap, never an
+admission veto.
+
+**Measured zero is a measurement, not an absence** (the § 3 R-04 row, per-profile). Where the
+counting profiles (`activity`, `optimization`, `paired`) run, a `measured_zero` signal counts:
+coverage includes it, and the disclosure always names it. Under the legacy composite and the
+neutral-disclosed profiles (`static`, `historical`) the existing numeric treatment stands
+(neutral contribution, frozen by the goldens) but the disclosure — status, contribution, and
+which profile would count it — is emitted, never silent. Conflating measured-zero with absent
+re-imports the A-1 defect one layer up.
+
+**Out-of-profile evidence is refused honestly**, in the domain triad *evidence / cause / action*
+(no exit codes in the profile layer; the CLI adapter adds `Exit:`): a line names the signal,
+the established class and mechanism, why this profile's admission set excludes it, and the
+rerun flag that would count it. Missing in-scope evidence names the **missing class** ("requires
+C3 or C4 gradient evidence; supplied: none"), and an established-but-unestablished class on a
+measured signal is an advisory gap, never an admission veto — file-loaded artifacts carry no
+`EvidenceClass` stamp yet, and an honest `not_established` is not a scoreable lie.
+
+**One run, one profile.** Multiple composite views from one evidence set invite reading a
+profile coverage as the legacy composite; the report ships one composite, and the profile view
+is conditional additive metadata (`measurement_profile`, `profile_view` keys, absent on default
+runs).
+
+Cross-references: § 1 (the classes projected), § 2 (the rule the projection enforces), § 3 (the
+signal mapping the admission sets mirror), `evidence-provenance.md` (class A/B diagnostics-only
+rule behind the `historical` cap), `PROJECT-ROADMAP.md` § 27 (wave record and falsification).
 
 ## Cross-references
 

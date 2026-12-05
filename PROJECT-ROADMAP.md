@@ -13,7 +13,7 @@ The aliasing contract is unchanged: `sia <subcommand> <args>` forwards to the ma
 
 ## Current State (Verified from codebase survey)
 
-- **Single root project**: `sia-hu` 0.7.0b2, one `pyproject.toml`, one `uv.lock`, one ruff/mypy/pytest config at the repo root
+- **Single root project**: `sia-hu` 0.7.04, one `pyproject.toml`, one `uv.lock`, one ruff/mypy/pytest config at the repo root
 - **Five console scripts** already defined in `[project.scripts]`:
   - `capture-proxy = "capture_proxy.__main__:main"`
   - `model-headroom = "model_headroom.cli:main"`
@@ -24,6 +24,8 @@ The aliasing contract is unchanged: `sia <subcommand> <args>` forwards to the ma
 - **Packages live under `src/`**: `src/capture_proxy/`, `src/model_headroom/`, `src/sia/`
 - **The `sia` dispatcher exists** (Phase 1) and adds two native verbs of its own: `doctor` and `publish` (Phase 4 complete).
 - **Verify chain**: `ruff check . && ruff format --check . && mypy src/ && pytest` (run from repo root)
+
+**Single-tree topology**: The repo is ONE project with two packages under `src/`: `capture_proxy` (carrier) and `model_headroom` (authority). The nested `capture-proxy/` checkout was removed on 2026-11-29 and must not be re-cloned; `src/` is canonical. A wheel install and an editable install resolve the same package.
 
 ## Gap
 

@@ -28,7 +28,10 @@ This module is dependency-free (stdlib only) so it can be imported without the
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, cast
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
 
 ProvenanceClass = Literal[
     "exact_checkpoint",
@@ -39,6 +42,16 @@ ProvenanceClass = Literal[
     "estimated",
     "unavailable",
 ]
+
+#: Machine-readable evidence class (mission taxonomy). Orthogonal to
+#: ``ProvenanceClass``: that answers *where the record came from*, this answers
+#: *what kind of acquisition could produce it*.
+EvidenceClass = Literal["A", "B", "C1", "C2", "C3", "C4"]
+
+#: Wire format version for ``EvidenceBundle.to_dict``/``from_dict``. A document
+#: whose ``bundle_schema_version`` does not match is rejected with a ValueError
+#: naming both versions.
+BUNDLE_SCHEMA_VERSION = "1"
 
 
 @dataclass(frozen=True)
@@ -65,6 +78,25 @@ class EvidenceProvenance:
             evidence (e.g. which quantity was NOT available).
         assumptions: The assumptions the acquisition made (e.g. "token count
             derived as steps*batch*max_len because tokens were not logged").
+        evidence_class: Machine-readable mission class. ``"A"`` historical
+            training evidence, unrecoverable today; ``"B"`` existing accessible
+            artifact (published logs, committed runs); ``"C1"`` inference-only
+            observation; ``"C2"`` instrumented forward pass; ``"C3"``
+            instrumented backward pass; ``"C4"`` controlled experiment (an
+            intervention such as one optimizer step). Producer mapping for
+            probe mechanisms: ``behavioral_inference``->C1,
+            ``pytorch_forward``/``activation_streaming``->C2,
+            ``pytorch_backward``->C3, ``pytorch_one_step``->C4,
+            ``existing_artifact``->B. ``None`` means the class was not
+            established by the acquisition — it is never guessed.
+        mechanism: The probe mechanism that produced this record, lifted out of
+            the ``"probe:<mechanism>"`` prose of ``acquisition_method`` into a
+            typed field (one of the ``probes.ProbeMechanism`` values). ``None``
+            for non-probe acquisitions or when the mechanism is not stated.
+        backend_version: Serving-backend version that produced this record, as
+            the authority-side mirror of the carrier's ``runtime_settings``
+            version. ``None`` when no serving backend was involved (in-process
+            measurement, published artifact).
     """
 
     provenance_class: ProvenanceClass
@@ -77,11 +109,21 @@ class EvidenceProvenance:
     applicability: str = ""
     limitations: tuple[str, ...] = ()
     assumptions: tuple[str, ...] = ()
+    evidence_class: EvidenceClass | None = None
+    mechanism: str | None = None
+    backend_version: str | None = None
 
 
 @dataclass(frozen=True)
 class EvidenceBundle:
     """A unit of acquired evidence: signal name + provenance + payload.
+
+    Serializes through :meth:`to_dict` / :meth:`from_dict` with an explicit
+    ``bundle_schema_version``; a stored document whose version does not match
+    is rejected by ``from_dict`` naming both versions. ``from_dict`` decodes
+    provenance back into tuples; the payload is returned exactly as decoded
+    (JSON has no tuples: a round-tripped tuple field is a list, which is the
+    truth of the wire format, not a corruption).
 
     Attributes:
         signal_name: The headroom signal this evidence feeds (e.g.
@@ -97,3 +139,72 @@ class EvidenceBundle:
     signal_name: str
     provenance: EvidenceProvenance
     payload: Any
+
+    def to_dict(self) -> dict[str, Any]:
+        """Return a JSON-safe dict carrying the bundle schema version."""
+        prov = self.provenance
+        return {
+            "bundle_schema_version": BUNDLE_SCHEMA_VERSION,
+            "signal_name": self.signal_name,
+            "provenance": {
+                "provenance_class": prov.provenance_class,
+                "source_url": prov.source_url,
+                "source_revision": prov.source_revision,
+                "source_sha256": prov.source_sha256,
+                "acquisition_method": prov.acquisition_method,
+                "artifact_path": prov.artifact_path,
+                "retrieved_at": prov.retrieved_at,
+                "applicability": prov.applicability,
+                "limitations": list(prov.limitations),
+                "assumptions": list(prov.assumptions),
+                "evidence_class": prov.evidence_class,
+                "mechanism": prov.mechanism,
+                "backend_version": prov.backend_version,
+            },
+            "payload": self.payload,
+        }
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> EvidenceBundle:
+        """Rebuild a bundle from ``to_dict`` output.
+
+        The three additive optional keys — ``evidence_class``, ``mechanism``,
+        ``backend_version`` — default to ``None`` when absent, so a hand-built
+        v1-shaped document predating them loads; every other provenance key is
+        indexed directly and a missing one fails loudly (G14 round-2 C-1).
+
+        Raises:
+            ValueError: If ``bundle_schema_version`` is missing or does not
+                match ``BUNDLE_SCHEMA_VERSION`` — the error names both the
+                expected and the received version.
+            KeyError: If a required provenance key (e.g. ``provenance_class``)
+                is absent.
+        """
+        received = data.get("bundle_schema_version")
+        if received != BUNDLE_SCHEMA_VERSION:
+            msg = (
+                "evidence bundle schema_version mismatch: expected "
+                f"{BUNDLE_SCHEMA_VERSION!r}, got {received!r}"
+            )
+            raise ValueError(msg)
+        raw = cast("Mapping[str, Any]", data["provenance"])
+        provenance = EvidenceProvenance(
+            provenance_class=cast("ProvenanceClass", raw["provenance_class"]),
+            source_url=cast("str | None", raw["source_url"]),
+            source_revision=cast("str | None", raw["source_revision"]),
+            source_sha256=cast("str | None", raw["source_sha256"]),
+            acquisition_method=cast("str", raw["acquisition_method"]),
+            artifact_path=cast("str | None", raw["artifact_path"]),
+            retrieved_at=cast("str | None", raw["retrieved_at"]),
+            applicability=cast("str", raw["applicability"]),
+            limitations=tuple(cast("list[str]", raw["limitations"])),
+            assumptions=tuple(cast("list[str]", raw["assumptions"])),
+            evidence_class=cast("EvidenceClass | None", raw.get("evidence_class")),
+            mechanism=cast("str | None", raw.get("mechanism")),
+            backend_version=cast("str | None", raw.get("backend_version")),
+        )
+        return cls(
+            signal_name=cast("str", data["signal_name"]),
+            provenance=provenance,
+            payload=data["payload"],
+        )

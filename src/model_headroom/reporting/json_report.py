@@ -91,4 +91,11 @@ def generate_json_report(report: HeadroomReport) -> str:
         report_dict["score_lower_bound"] = report.coverage_metrics.lower_bound
         report_dict["score_upper_bound"] = report.coverage_metrics.upper_bound
 
+    profile = report.metadata.get("measurement_profile")
+    if isinstance(profile, str):
+        report_dict["measurement_profile"] = profile
+    profile_view = report.metadata.get("profile_view")
+    if isinstance(profile_view, dict):
+        report_dict["profile_view"] = profile_view
+
     return json.dumps(report_dict, indent=2, default=str)

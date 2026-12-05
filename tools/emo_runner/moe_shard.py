@@ -44,8 +44,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
-
 import torch  # noqa: E402
 
 __all__ = [
@@ -163,6 +161,7 @@ def install_device_hooks(model: Any) -> int:
     Returns the number of layers hooked. Idempotent per layer: re-registering
     replaces nothing, so callers should invoke once after loading.
     """
+    os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
     hooked = 0
     for layer in model.model.layers:
         dev = next(layer.parameters()).device
@@ -196,6 +195,7 @@ def load_sharded_model(
     Meta-device build first: derives and verifies the placement without spending
     VRAM, so a bad plan fails before a 50 GiB read rather than after it.
     """
+    os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
     from accelerate import init_empty_weights
     from transformers import AutoConfig, AutoModelForCausalLM
 
@@ -237,6 +237,7 @@ def collect_routing_counts(
     returned lists so a downstream producer can distinguish "unvisited" from
     "present but idle" — the distinction the fed-vs-starved guard depends on.
     """
+    os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
     num_layers = len(model.model.layers)
     totals = [torch.zeros(num_experts, dtype=torch.long) for _ in range(num_layers)]
     length = input_ids.shape[1]

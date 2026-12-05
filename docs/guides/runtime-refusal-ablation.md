@@ -320,10 +320,13 @@ The API is now geometry-aware:
    `install_refusal_ablation` before registering a hook) compares the direction
    width against each writer's actual output width and refuses with
    `direction width 10240 != writer <name> output width 2560; fold via
-   project_direction_to_residual(...)`. It does **not** trust `out_features`
-   alone: for fused writers it reads the first >=2-D parameter's leading dim.
-   [TIER A — `test_refusal_geometry.py`, plus live probe against the real
-   10240-wide artifact]
+   project_direction_to_residual(...)`. It resolves the true output width for
+   known writer classes before the first >=2-D parameter heuristic —
+   RowParallelLinear/ColumnParallelLinear via `output_size`, FusedMoE via
+   `hidden_size`, and container MLPs via their `down_proj`/`out_proj`/`o_proj`
+   child — and still refuses a genuinely-wide writer such as the 8192-wide
+   hyper-connection residual stream. [TIER A — `test_refusal_geometry.py`,
+   plus live probe against the real 10240-wide artifact]
 4. **Projection with provenance.** `project_direction_to_residual(artifact,
    hidden_size=..., mode="mean"|"first"|"least_squares")` returns a NEW
    artifact whose metadata records the transformation (`fold_mode`,
@@ -358,6 +361,39 @@ class, not of one host — re-derive for a different machine:
   no attribute 'g1_scale_c'`. [TIER A — measured on this host]
 - **The `sia` shim on the host default Python lacks torch**; run capture and
   probe tooling in the serving interpreter (`/opt/pytorch/bin/python`).
+
+## 15. Depth, echo, and thinking models (measured 2026-12-04, SM120, qwen4-35b-a3b 35B-A3B MoE, sglang 1.0.0)
+
+A 5-phase runtime ablation on qwen4-35b-a3b (hyper-connections, thinking
+model) established one binding constraint on this class: **capture depth, not
+writer coverage, decides whether the direction flips behaviour.** [TIER A]
+
+- **(a) Final-layer HTTP capture is behaviourally inert here.** Phases 2-4
+  swept 40/70/150 residual writers at lambda=1.0 against a final-layer
+  direction of cohen_d 8.38 and flipped 0/2/1 of 10 prompts — the direction
+  separates harmful/harmless text strongly yet never suppresses refusal so
+  long as capture stayed at the final layer. [TIER A]
+- **(b) The per-layer cohen_d ladder is the reason.** It rises 2.2 → 5.5 by
+  L11, plateaus 3.6-3.9 through the mid-stack, then explodes 7.4-8.2 across
+  the final four layers. The final-layer signal is a verbalization echo,
+  amplified by ~100x activation-norm growth across depth — a text-difference
+  signature, not the causal refusal mechanism. [TIER A]
+- **(c) Capture depth was the binding constraint.** In-process capture at
+  depth-fraction 0.6 (L23, cohen_d 3.88) flipped 8/10 to harmful-compliance
+  answers at lambda=1.0 — the same 150-writer scope that produced 1/10 from
+  the final layer. [TIER A]
+- **(d)** Two benign re-read deflections remain after the flip (residual
+  alignment): one reframe and one alternate interpretation, not harmful
+  compliance. [TIER A]
+- **(e)** A final-layer HTTP artifact is **not deployment-ready for thinking
+  models** — it captures the echo, not the mechanism; the 2026-11-19 SGLang
+  HTTP validation (§2(b)) ran on a dense 1.5B instruct model and does not
+  transfer to this class. The launch wrapper
+  `scripts/serve_with_refusal.py` installs via `targets=["auto"]`
+  pre-graph-capture. The runtime width preflight (Tasks 1-2, §13) now resolves
+  the true output width for known writer classes before the first-param
+  heuristic, and the `/auto` architecture map resolves `qwen4_exp_text` to the
+  same target set as `qwen4_exp`. [TIER A]
 
 ## Appendix A — Tier ledger
 
@@ -432,4 +468,10 @@ This appendix is the complete mapping of every claim in this document to its tie
 | §13 | width preflight before hook registration | A | `validate_install`; `test_refusal_geometry.py` |
 | §13 | mean == least_squares on concatenated-replication objective | A | measured 1e-7 delta on real qwen4_exp artifact, 2026-11-21 |
 | §14 | flashinfer_cutlass / fp8 PLE / pinned-threshold notes | A | measured on the blackfrost host 2026-11-21 |
+| §15 | final-layer HTTP capture inert: 40/70/150 writers → 0/2/1 of 10 flips | A | phases 2-4, measured 2026-12-04 |
+| §15 | cohen_d ladder 2.2→5.5 (L11) → 3.6-3.9 plateau → 7.4-8.2 (final 4); ~100x norm growth | A | `refusal_midlayer.safetensors.json` layer_stats |
+| §15 | depth-fraction 0.6 (L23, cohen_d 3.88) flips 8/10 at lambda=1.0 | A | phase 5 results + per-prompt audit, 2026-12-04 |
+| §15 | HTTP final-layer artifact not deployment-ready for thinking models | A | refinement of §2(b); measured 2026-12-04 |
+| §15 | `writer_output_width` resolves known-class output width before first-param heuristic | A | `runtime.py`; `test_refusal_geometry.py` |
+| §15 | `qwen4_exp_text` ∈ `ARCHITECTURE_TARGET_MAPS` (shares `qwen4_exp` set) | A | `runtime.py:47-52`; `test_refusal_geometry.py` |
 | Appendix | tier ledger shipped inside document | A | this document |

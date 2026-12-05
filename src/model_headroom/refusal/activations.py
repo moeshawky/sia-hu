@@ -14,6 +14,7 @@ imports it lazily and fails with a clear message rather than at import time.
 from __future__ import annotations
 
 import json
+import logging
 import re
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -21,6 +22,8 @@ from typing import TYPE_CHECKING, Any
 import torch
 
 from model_headroom.models.types import ResidualBatch, ResidualPosition
+
+_logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -164,6 +167,13 @@ def _capture_hook(
     def hook(module: Any, inputs: Any, output: Any) -> None:
         hidden = output[0] if isinstance(output, tuple) else output
         if not isinstance(hidden, torch.Tensor) or hidden.ndim != 3:
+            _logger.warning(
+                "_capture_hook: hidden state is %s; expected 3-D torch.Tensor, "
+                "residual capture skipped for this forward pass",
+                type(hidden).__name__
+                if not isinstance(hidden, torch.Tensor)
+                else f"ndim={hidden.ndim}",
+            )
             return
         reduced = hidden.mean(dim=1) if position == "mean" else hidden[:, -1, :]
         store.append(reduced.detach())

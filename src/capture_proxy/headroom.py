@@ -8,7 +8,7 @@ Owns: Headroom sidecar files under {base_path}/headroom/YYYY-MM-DD/ — one
        weight capture is enabled and one *expert_weights.json when the
        specialization signal is enabled; per-capture float32 byte cap shared
        across both tensor artifacts; 1/N sampling
-Depends: std (json, pathlib, datetime, importlib, asyncio, contextlib,
+Depends: std (json, pathlib, datetime, importlib, asyncio,
       collections.abc); torch + safetensors are imported lazily inside the
       default tensor loader only (missing libraries degrade to None)
 Provides: HeadroomWriter, HeadroomLogger, TensorBundle, TensorLoader,
@@ -43,9 +43,9 @@ Invariants:
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import importlib
 import json
+import logging
 import re
 import sys
 from collections.abc import Callable, Mapping
@@ -65,6 +65,28 @@ from capture_proxy.names import (
     MOE_MODEL_TYPES,
     SIGNAL_KEYS,
 )
+
+_logger = logging.getLogger(__name__)
+_headroom_write_warned = False
+
+
+def _headroom_write_failed(site: str, exc: Exception) -> None:
+    """One-time named warning for a suppressed headroom sidecar write failure.
+
+    The failure is diagnostic-only (the client response and the lossless
+    forward are unaffected); naming the site and errno once per process
+    keeps the hot path cheap while the fault stays operator-visible.
+    """
+    global _headroom_write_warned
+    if _headroom_write_warned:
+        return
+    _headroom_write_warned = True
+    _logger.warning(
+        "headroom write failed at %s (errno=%s); continuing without that sidecar",
+        site,
+        getattr(exc, "errno", None),
+    )
+
 
 _BYTE_SUFFIXES = {"K": 1024, "M": 1024**2, "G": 1024**3}
 
@@ -950,7 +972,8 @@ class HeadroomWriter:
             return await asyncio.to_thread(
                 self._write_sync, capture_id, parent_raw, model, model_path, created_at
             )
-        except Exception:
+        except Exception as exc:
+            _headroom_write_failed("write_async", exc)
             return None
 
     def keep(self, task: asyncio.Task[Any]) -> None:
@@ -974,8 +997,12 @@ class HeadroomWriter:
     def _on_task_done(self, task: asyncio.Task[Any]) -> None:
         """Drop a finished write task and retrieve its exception, if any."""
         self._pending.discard(task)
-        with contextlib.suppress(Exception):
+        if task.cancelled():
+            return
+        try:
             task.exception()
+        except Exception as exc:
+            _headroom_write_failed("write task", exc)
 
     def planned_artifacts(
         self, capture_id: str, created_at: str

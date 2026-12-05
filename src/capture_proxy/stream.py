@@ -537,8 +537,4 @@ def classify_terminal(
             return "incomplete_sse_eof"
         return "empty_200_eof"
 
-    # Total-case fallback: with done_seen False the branches above already
-    # returned, so this line is unreachable — it keeps the function total
-    # for the remaining flag combination (same value as the not-upstream_eof
-    # and not done_seen branch above).
     return "incomplete_sse_eof"

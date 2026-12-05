@@ -1,0 +1,142 @@
+{
+  "schema": "wsg.publication-manifest/1",
+  "generated_at": "2026-12-05",
+  "prepared_by": "JUNIOR-ENGINEER WS-G (prepare-only: nothing pushed, nothing published)",
+  "release": {
+    "distribution": "sia-hu",
+    "version": "0.7.04",
+    "release_commit": "b7f33c4",
+    "release_commit_parent": "749fa3e",
+    "branch": "master (private Gogs origin = http://tunnel.prankh.libermoe.com:26003/moe/sia-hu)",
+    "previous_pypi_version": "0.7.0b2 (LIVE on PyPI, measured live 2026-12-05)",
+    "pypi_served_versions": [
+      "0.4.0 (yanked)",
+      "0.5.0 (yanked)",
+      "0.6.0 (yanked)",
+      "0.7.0b1",
+      "0.7.0b2"
+    ],
+    "version_choice": "0.7.04 (operator-chosen literal; PEP 440 canonical 0.7.4) verified free on PyPI — releases dict of https://pypi.org/pypi/sia-hu/json measured 2026-12-05 in the bump session; 0.7.0b3 (RC) was never uploaded and remains unused"
+  },
+  "artifacts": {
+    "wheel": {
+      "path": "dist/sia_hu-0.7.4-py3-none-any.whl",
+      "bytes": 321243,
+      "sha256": "789cceecfbfc0b14249c0edc72fc3e19fae50b189727dd151be7cfb9c2f8d603",
+      "build_exit": 0,
+      "contents": "capture_proxy/, model_headroom/, sia/, sia_hu-0.7.4.dist-info/ (90 entries; no agentic files; licenses/LICENSE carried; 5 console_scripts match pyproject; METADATA Version is the literal 0.7.04)"
+    },
+    "sdist": {
+      "path": "dist/sia_hu-0.7.4.tar.gz",
+      "bytes": 299644,
+      "sha256": "921c61d1f4349d7cfb6d0f6c4a6c5cb365d10bfbe14d0280586212c37ed73f9e",
+      "build_exit": 0,
+      "contents": "src/** + pyproject.toml + README.md + LICENSE + CHANGELOG.md + RELEASE-NOTES.md + PKG-INFO, PLUS hatchling force-includes: .gitignore, docs/capture-proxy/README.md, docs/capture-proxy/CHANGELOG.md, docs/model-headroom/README.md, tools/README.md (96 entries — 85 under src/, 11 non-src; measured by tar tzf at the b7f33c4 rebuild; content-checked: zero agentic mentions; no uv.lock, no AGENTS.md, no tests/ — absent-by-config per [tool.hatch.build.targets.sdist].include; RELEASE-NOTES.md carried at operator order for this cut, the other eight root deliverables deliberately excluded)"
+    }
+  },
+  "verify_chain_on_release_commit": {
+    "ruff_check": "exit 0",
+    "ruff_format_check": "exit 0 (261 files)",
+    "mypy_src": "exit 0 (83 files)",
+    "pytest": "exit 0 — 1460 passed, 13 skipped (chain at b7f33c4; supersedes the b19ced1-era 1454/13 figures, which remain true for that commit)",
+    "version_consistency_test": "exit 0 — 5 passed (fallback literals, resolved values, sia __version__, no stray literals, store provenance)",
+    "uv_lock_check": "exit 0 (self-version bumped surgically, no dependency re-resolution)"
+  },
+  "publish_steps_for_human": {
+    "note": "Ordered, human-executed. The agent ran NONE of these. Target classification: GitHub = PUBLIC (secrets scan mandatory, no agentic artifacts); Gogs = LOCAL.",
+    "steps": [
+      "1. Re-run the chain on the release commit you intend to ship: ruff check . && ruff format --check . && mypy src/ && pytest (repo root).",
+      "2. Push the private line: git push origin master (Gogs; LOCAL target — agentic artifacts are fine here).",
+      "3. Temp clone of the public repo: git clone https://github.com/moeshawky/sia-hu.git /tmp/release-cut",
+      "4. Replace the public worktree contents with the private HEAD content EXCEPT the agentic exclusion set measured in the PUBLIC .gitignore: AGENTS.md, .annotations/, .maat/, .maintenance/, .opencode/ (incl. agents/*.md), .pi/, SESSION-*.md, next-session.md, thoughts.jsonl, .mcp.json, failed_reason.txt, .githooks/ (+ tool caches: .codegraph/, .ix/, .imodent/, .sniper/, *.log, .venv/, dist/). The public .gitignore in the temp clone already carries these rules; gitignore stops the adds — nothing needs deleting.",
+      "5. Review the fresh three-way delta (recomputed at b19ced1): 48 REMOVES (ALL under legacy capture-proxy/ — the nested layout is being retired), 32 ADDS (golden fixtures model_headroom/tests/golden/*, wave test files, src/{capture_proxy,model_headroom}/version.py, src/model_headroom/{capabilities,analysis/profiles}.py, tests/test_carrier_*.py + test_version_consistency.py, scripts/serve_with_refusal.py + verify_routed_experts.py), 72 MODIFIES (incl. .gitignore swap itself, uv.lock, CHANGELOG, README, docs).",
+      "6. In the temp clone: git add -A; then VERIFY the staged set contains none of the exclusion set (git diff --cached --name-only | grep -E 'AGENTS.md|\\.maat|\\.opencode|SESSION-'). Commit.",
+      "7. Secrets scan before the PUBLIC push (git-push-gate): gitleaks detect --source . ; then git push origin main.",
+      "8. Tag the release on the public commit: git tag -a v0.7.04 -m 'sia-hu 0.7.04 (final)'; git push origin v0.7.04. The v* tag triggers publish.yml.",
+      "9. publish.yml runs: uv build -> twine check dist/* -> wheel listing -> sdist audit -> uv publish (trusted publishing, environment 'pypi'). Watch the Actions run.",
+      "10. Post-publish verification: curl -s https://pypi.org/pypi/sia-hu/json | jq '.info.version' must print 0.7.4 (canonical form of the 0.7.04 literal — PyPI normalizes); then in any clean env: pip install sia-hu==0.7.04 && python -m model_headroom --capabilities-json (importlib.metadata reports the literal 0.7.04 from METADATA).",
+      "11. Draft GitHub Release body from /tmp/opencode/deliverables/RELEASE-NOTES.md; minor-series rollup per pre-publish Phase 6."
+    ],
+    "never": [
+      "NEVER push the private history (master) to the public remote — the two trees share no ancestry by design.",
+      "NEVER add the public remote to this private clone (private gate setup must not propagate).",
+      "NEVER upload version 0.7.0b2 again (taken); NEVER upload a version not verified free on the index."
+    ],
+    "remotes": {
+      "this_clone": {
+        "origin": "private Gogs, repo moe/sia-hu (HTTP; credential in local config — treat as sensitive)"
+      },
+      "public": {
+        "url": "https://github.com/moeshawky/sia-hu.git",
+        "main_now_at": "6f4b5fa",
+        "configured_in_this_clone": false
+      }
+    }
+  },
+  "ci_readiness": {
+    "matches_actual_chain": true,
+    "notes": [
+      "ci.yml: ruff check . / ruff format --check . / mypy src/ / pytest -q — matches the consolidated chain; extras dev+headroom+gguf still match pyproject (env extra is a Kaggle sitecustomize shim, correctly absent from CI); testpaths cover both suites (carrier suite lives in root tests/) and the golden dir.",
+      "ci.yml triggers on [main, public-repo] — correct for the PUBLIC repo's branch names; the private canon branch master is never a CI trigger here (private tree has no CI by design)."
+    ],
+    "needed_edits_followup_only": [
+      "ci.yml: bare 'uv run' -> 'uv run --locked' (a bare uv run re-locks as a side effect; lock drift would go unnoticed and --locked is the repo's own rule).",
+      "publish.yml: sdist audit forbidden tuple is stale vs the measured public exclusion set — missing .maat/, .opencode/, .annotations/, .maintenance/, .pi/, thoughts.jsonl, .mcp.json, failed_reason.txt, next-session.md, .githooks/, uv.lock. Structurally moot today (sdist include-whitelist) but the audit should match the policy it claims to enforce.",
+      "publish.yml: the wheel step only PRINTS names and asserts nothing; mirror the sdist forbidden-scan onto the wheel.",
+      "publish.yml comment references 'sia_hu-0.6.0/' and 'docs/capture-proxy/' sdist paths — stale since the sdist scoping; the docs/*/README.md force-includes DO ship (hatchling always-include), so the audit's 'path-prefix aware' premise now also covers force-includes: content was verified free of agentic references in this audit.",
+      "Optional: SHA-pin third-party actions (astral-sh/setup-uv@v5) per git-push-gate; consider a clean-venv wheel-install job (the install proofs in this mission ran locally, not in CI)."
+    ]
+  },
+  "sanitize_audit": {
+    "method": "git ls-files (295 tracked) filtered by the REAL public .gitignore fetched from GitHub main (git show FETCH_HEAD:.gitignore), three-way name+blob diff vs git ls-tree -r of public main 6f4b5fa (291 files).",
+    "private_only_excluded_from_public": [
+      "AGENTS.md",
+      "SESSION-HANDOFF.md",
+      "SESSION-SUMMARY.md",
+      ".opencode/agents/*.md (7)",
+      ".maat/2026-11-29/*.yaml (8)",
+      ".githooks/post-commit",
+      ".codegraph/codegraph.yaml"
+    ],
+    "counts": {
+      "adds": 32,
+      "removes": 48,
+      "modifies": 72
+    },
+    "removes_all_capture_proxy": true,
+    "adds_forbidden_hits": 0,
+    "flags": [
+      ".codegraphinclude is tracked in the PUBLIC tree and MODIFIED by this release — a CodeGraph dev-tool file riding public; not in the 13-path exclusion list. Operator decision: keep, or add to public .gitignore and git rm --cached in the release commit.",
+      "delta 48 removes matches the lead's earlier '48 public-only'; private-only is 20 here vs 28 in the lead's earlier measurement — expected: the nested capture-proxy/ tail and .pi/ leftovers were untracked between measurements (recomputed fresh at b19ced1)."
+    ]
+  },
+  "install_proofs": {
+    "location": "/tmp/opencode/installs (venvs removed after proofs; logs + listings retained: prov-va.sh, prov-vb.sh, prov-vc.sh, v-b-caps.json, v-c-caps.json)",
+    "wheel_base": "capture_proxy/model_headroom/sia import exit 0; importlib.metadata.version('sia-hu')=0.7.0b3; resolvers (0.7.0b3, fallback=False); capture-proxy --help 0; sia --help 0; sia --version prints 0.7.0b3; model-headroom/refusal --help exit 1 (ModuleNotFoundError: huggingface_hub — documented extra gap); paired --help 0",
+    "wheel_headroom_gguf": "all imports incl torch/gguf exit 0; python -m model_headroom --capabilities-json exit 0 and parses (7 records, schema '1'); console-script output byte-identical to -m output; --capabilities table exit 0; model-headroom --help exit 0 with --profile/--intervention-record/--capabilities present",
+    "sdist_headroom_gguf": "fresh source build installs (exit 0, isolated build env); same import/resolver/metadata/capabilities proofs all exit 0; capabilities payload byte-identical to the wheel's (WHEEL_VS_SDIST_CAPS_IDENTICAL)",
+    "metadata_fix_proof": "BEFORE: the old resolver queried dist name 'model_headroom' — reproduced live as a negative control: importlib.metadata.version('model_headroom') raises PackageNotFoundError (the state that forced the fallback literal to be the active version producer). AFTER: querying 'sia-hu' in the clean venv returns 0.7.0b3 — a version that exists on NO index (PyPI latest is 0.7.0b2), so the value can only come from the locally installed artifact's metadata; both resolvers report fallback=False. The .fallback flag now separates metadata identity from literal fallback (model_headroom/version.py, capture_proxy/version.py, EvidenceStore stamp)."
+  },
+  "integrator_note": {
+    "integrated_at_head": "b7f33c4d5100c00ac5184cbeef0ed3fea8f8c0e1 (2026-12-05, WORKER final-bump compilation; supersedes the dfa0ed0 DOCUMENTARIAN compilation)",
+    "release_line_head_moved": "Prepared at release_commit b19ced1; the line advanced dfa0ed0 (G14-close) -> 749fa3e (E-1 CUDA confirmation, gap-13 closed-with-evidence, ledger-only) -> b7f33c4 (Raise version to 0.7.04 for final release). The commit to tag is b7f33c4 or a lead push on top.",
+    "chain_at_release_line_head": "ruff 0 / format 0 (261 files) / mypy src/ 0 (83 files) / pytest 0 (1460 passed, 13 skipped in 22.05s) at b7f33c4; version-consistency 5 passed; sia --version prints 0.7.04 and both resolvers report (0.7.04, fallback=False).",
+    "artifact_rebuild": {
+      "status": "DONE at b7f33c4 (uv build exit 0) — supersedes the dfa0ed0-era 'rebuild required' caveat, which was live while dist/ still held the b19ced1-era RC builds",
+      "filenames_note": "Artifact filenames carry the PEP 440 canonical 0.7.4, not the literal 0.7.04 — wheel METADATA keeps Version: 0.7.04; every published filename is forever",
+      "rc_builds_note": "The b19ced1-era hashes (wheel 9975552d…1e7ffa / sdist cc2f0ddc…31f6de) describe what the RC-era install proofs measured; they are history, not the upload set. Hashes in artifacts{} are the rebuilt pair.",
+      "sdist_surface_note": "sdist include-whitelist carries RELEASE-NOTES.md at operator order for this cut (the other eight root deliverables stay off PyPI as private-line provenance); no AGENTS.md, no uv.lock, no tests/ in the sdist, and none can appear except by editing the whitelist"
+    },
+    "workflow_forecast": {
+      "tag_pattern": "publish.yml on.push.tags 'v*' matches v0.7.04",
+      "expected_status": "GREEN",
+      "reasoning": "sdist audit reads only the sdist listing and the forbidden prefixes cannot exist in the whitelist-built sdist (measured listing); the nine root deliverables and uv.lock live in the tree, which no audit step inspects; assert len(tar)==1 holds on a fresh runner; trusted publishing is demonstrated, not assumed — run 45210106365 completed success on tag push v0.7.0b2; 0.7.4 measured absent from the PyPI releases dict 2026-12-05",
+      "residual_risks": [
+        "name race: 0.7.4 claimed by an upload before this one",
+        "environment 'pypi' reviewer approval hold (environment config not readable from this private clone)"
+      ]
+    },
+    "delta_recompute_note": "counts (48 removes / 32 adds / 72 modifies) were measured at b19ced1; step 5 still mandates recomputation at the cut. The bump and publish-docs commits modify already-tracked files only (no adds, no removes), so the delta shape is unchanged from the dfa0ed0 guidance.",
+    "public_delta_recount_crosscheck": "capture-proxy/ file count in the public lineage independently re-verified against /tmp/opencode/verif/public_sorted.txt: 48 paths, 36 under capture-proxy/*/tests/ (2026-12-05)."
+  }
+}

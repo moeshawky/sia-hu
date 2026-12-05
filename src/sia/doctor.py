@@ -111,7 +111,8 @@ def main(args: list[str] | None = None) -> int:
             "  Exit:   1"
         )
     else:
-        ok(f"cwd {Path.cwd()} is repo root")
+        ok(f"cwd {Path.cwd()} is not inside a package dir")
+    repo_root = Path.cwd()
 
     # 3. repo root and branch
     rc, root, _ = _git(["rev-parse", "--show-toplevel"])
@@ -132,6 +133,7 @@ def main(args: list[str] | None = None) -> int:
                 "  Exit:   1"
             )
         else:
+            repo_root = Path(root)
             ok(f"repo root {root}, branch {branch}")
 
     # 4. remote origin resolvable
@@ -147,7 +149,6 @@ def main(args: list[str] | None = None) -> int:
         ok(f"remote origin {_redact(url)}")
 
     # 5. tracked package presence: root pyproject.toml + 3 __init__ + wheel list
-    repo_root = Path.cwd()
     pyproject = repo_root / "pyproject.toml"
     if not pyproject.is_file():
         error(
@@ -166,7 +167,7 @@ def main(args: list[str] | None = None) -> int:
             error(
                 "{names} missing or untracked\n"
                 "  Cause:  {names} package __init__.py files are missing or untracked\n"
-                "  Action: Restore them — run: git checkout -- capture-proxy model_headroom src\n"
+                "  Action: Restore them — run: git checkout -- src/capture_proxy src/model_headroom src/sia\n"
                 "  Exit:   1".format(names=", ".join(missing_inits))
             )
         else:
@@ -178,6 +179,14 @@ def main(args: list[str] | None = None) -> int:
             error(
                 "invalid TOML in root pyproject.toml\n"
                 f"  Cause:  {exc}\n"
+                "  Action: Fix the TOML syntax\n"
+                "  Exit:   1"
+            )
+            data = {}
+        if not isinstance(data, dict):
+            error(
+                "invalid TOML in root pyproject.toml\n"
+                "  Cause:  pyproject.toml top-level is not a table\n"
                 "  Action: Fix the TOML syntax\n"
                 "  Exit:   1"
             )

@@ -61,6 +61,17 @@ class FFNChannelStats:
             exactly non-zero.
         min: Per-channel minimum observed value.
         max: Per-channel maximum observed value.
+        input_dtype: Provenance dtype of the activations folded into these
+            statistics. ``None`` when the acquisition did not record it — the
+            forward hook converts activations to float32 before accumulation, so
+            the pre-conversion dtype is not currently captured. Populating it
+            honestly requires recording the dtype in the hook, which is outside
+            the ``_finalize`` scope of this change.
+        tokens_per_row: Tokens per activation row. Each folded activation row is
+            exactly one token position (the forward hook reshapes the branch
+            output to ``(-1, channels)`` and counts ``x.shape[0]`` tokens per
+            row), so ``_finalize`` records ``1``. ``None`` only when a caller
+            constructs ``FFNChannelStats`` directly without recording it.
     """
 
     layer_name: str
@@ -73,6 +84,8 @@ class FFNChannelStats:
     nonzero_fraction: tuple[float, ...]
     min: tuple[float, ...]
     max: tuple[float, ...]
+    input_dtype: str | None = None
+    tokens_per_row: int | None = None
 
 
 def _accumulate(
@@ -134,6 +147,7 @@ def _finalize(
         nonzero_fraction=_vec(nonzero_fraction),
         min=_vec(acc["min"]),
         max=_vec(acc["max"]),
+        tokens_per_row=1,
     )
 
 

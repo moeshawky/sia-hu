@@ -63,6 +63,11 @@ capture-proxy --sync-status              # show sync daemon status (PID, pid fil
 
 ```
 
+**Bootstrap sequence (in order):** `capture-proxy --ensure-config` →
+`capture-proxy --daemon` → `bash rclone-sync-captures.sh --daemon` (or
+`capture-proxy --sync-daemon` for the native sync loop). Omitting `--daemon`
+or the sync-daemon step leaves capture unarmed after restart.
+
 **Sync flags:**
 
 | Flag | Effect |

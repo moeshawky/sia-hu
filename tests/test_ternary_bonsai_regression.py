@@ -116,7 +116,7 @@ def test_dequantize_matches_stored_scale_exactly() -> None:
 
 @skip_model_absent
 def test_deterministic_sampling_reproducible() -> None:
-    """extract_gguf_weight_sample is deterministic for a fixed seed."""
+    """extract_gguf_weight_sample is deterministic for a fixed seed and seed-sensitive across seeds."""
     a = extract_gguf_weight_sample(
         _MODEL_PATH, "blk.0.ffn_gate.weight", max_rows=64, seed=7
     )
@@ -125,3 +125,12 @@ def test_deterministic_sampling_reproducible() -> None:
     )
     assert a is not None and b is not None
     assert np.array_equal(a.numpy(), b.numpy())
+    # Different seed must produce a different sample; otherwise the seed is
+    # ignored and non-determinism across seeds would go undetected.
+    c = extract_gguf_weight_sample(
+        _MODEL_PATH, "blk.0.ffn_gate.weight", max_rows=64, seed=42
+    )
+    assert c is not None
+    assert not np.array_equal(a.numpy(), c.numpy()), (
+        "seed=7 and seed=42 produced identical samples — seed is ignored"
+    )

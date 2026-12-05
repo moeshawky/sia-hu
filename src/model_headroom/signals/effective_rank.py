@@ -11,7 +11,7 @@ from model_headroom.models.types import EffectiveRankResult, SamplingMode
 
 
 def compute_effective_rank(
-    # Exact zero check before SVD (line 36); ensure SVs are float dtype (line 66); clamp probabilities to avoid log(0) in entropy (line 84); derive coverage from shape ratio when parent_shape known (line 94-97); confidence score by sampling mode (line 99-109)
+    # Exact zero check before SVD (lines 23-37); clamp probabilities to avoid log(0) in entropy (line 120); derive coverage from shape ratio when parent_shape known (lines 130-133); confidence score by sampling mode (lines 139-149)
     weight: torch.Tensor,
     sampling_mode: SamplingMode = "unknown",
     parent_shape: tuple[int, int] | None = None,

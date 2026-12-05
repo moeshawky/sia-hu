@@ -32,6 +32,12 @@ SamplingMode = Literal[
     "full_matrix", "randomized_svd", "multi_tile", "single_tile", "external", "unknown"
 ]
 
+# Carrier gradient_status vocabulary (docs/architecture/contract.md). Additive:
+# a known value is carried; an unknown or mis-typed value loads as None plus
+# the original truncated text in gradient_status_raw (pair and provenance
+# loaders), never a crash.
+GradientStatus = Literal["captured", "not_captured"]
+
 ModuleFamily = Literal[
     "ffn",
     "attention",
@@ -88,7 +94,7 @@ class ExpertActivationData:
 
 @dataclass(frozen=True)
 class GradientWeightPair:
-    """Frozen dataclass holding gradient, weight, layer_name, parent_shape, truncated, sampling_mode."""
+    """Frozen dataclass holding gradient, weight, layer_name, parent_shape, truncated, sampling_mode, gradient_status, gradient_status_raw."""
 
     gradient: torch.Tensor | None
     weight: torch.Tensor
@@ -96,6 +102,8 @@ class GradientWeightPair:
     parent_shape: tuple[int, int] | None = None
     truncated: bool | None = None
     sampling_mode: SamplingMode | None = None
+    gradient_status: GradientStatus | None = None
+    gradient_status_raw: str | None = None
 
 
 @dataclass(frozen=True)
@@ -125,7 +133,7 @@ class ExpertWeights:
 
 @dataclass(frozen=True)
 class GradientProvenance:
-    """Frozen dataclass holding model_revision, dataset_hash, dataset_type, token_count, batch_count, loss_function, forward_dtype, backward_dtype, module_name, parameter_name, gradient_aggregation, seed, source_type, verification_status."""
+    """Frozen dataclass holding model_revision, dataset_hash, dataset_type, token_count, batch_count, loss_function, forward_dtype, backward_dtype, module_name, parameter_name, gradient_aggregation, seed, source_type, verification_status, gradient_status, gradient_status_raw."""
 
     model_revision: str | None = None
     dataset_hash: str | None = None
@@ -141,6 +149,8 @@ class GradientProvenance:
     seed: int | None = None
     source_type: SourceType = "measured"
     verification_status: VerificationStatus = "verified"
+    gradient_status: GradientStatus | None = None
+    gradient_status_raw: str | None = None
 
 
 @dataclass(frozen=True)
@@ -227,6 +237,7 @@ class GradWeightRatio:
         "computed",
         "zero_weight",
         "no_gradient",
+        "measured_zero",
         "invalid_evidence",
         "insufficient_data",
         "error",
@@ -293,19 +304,33 @@ class GradientEffectiveRankReport:
     r95: int
     r99: int
     spectral_entropy: float
-    signal_status: Literal["computed", "degenerate", "error"]
+    signal_status: Literal[
+        "computed",
+        "degenerate",
+        "no_gradient",
+        "measured_zero",
+        "invalid_evidence",
+        "error",
+    ]
     error_message: str | None = None
 
 
 @dataclass(frozen=True)
 class GradientCoherenceReport:
-    """Frozen dataclass holding mean_cosine_similarity, subspace_overlap, variance_spectrum, signal_status, error_message."""
+    """Frozen dataclass holding mean_cosine_similarity, subspace_overlap, variance_spectrum, signal_status, error_message, zero_norm_pairs_excluded."""
 
     mean_cosine_similarity: float
     subspace_overlap: float
     variance_spectrum: float
-    signal_status: Literal["computed", "insufficient_data", "error"]
+    signal_status: Literal[
+        "computed",
+        "measured_zero",
+        "insufficient_data",
+        "invalid_evidence",
+        "error",
+    ]
     error_message: str | None = None
+    zero_norm_pairs_excluded: int = 0
 
 
 @dataclass(frozen=True)
@@ -325,6 +350,7 @@ class SignalResult:
         "poor_fit",
         "zero_weight",
         "no_gradient",
+        "measured_zero",
         "invalid_evidence",
     ]
     data: Any

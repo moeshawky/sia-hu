@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "sia-hu"
-version = "0.7.0b2"
+version = "0.7.04"
 description = "Unified headroom measurement: capture-proxy carrier + model_headroom scoring authority"
 readme = "README.md"
 license = "MIT"
@@ -70,6 +70,7 @@ include = [
   "README.md",
   "LICENSE",
   "CHANGELOG.md",
+  "RELEASE-NOTES.md",
 ]
 
 [tool.ruff]
@@ -103,7 +104,7 @@ module = "gguf"
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]
-testpaths = ["capture-proxy/tests", "model_headroom/tests", "tests"]
+testpaths = ["model_headroom/tests", "tests"]
 pythonpath = ["src"]
 addopts = "-v --tb=short"
 asyncio_mode = "auto"

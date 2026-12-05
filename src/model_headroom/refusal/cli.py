@@ -615,14 +615,25 @@ def _load_live_model(args: argparse.Namespace) -> tuple[Any, Any] | None:
         except ImportError:
             pass
     model = None
+    load_errors: list[str] = []
     for loader_name in ("AutoModelForCausalLM", "AutoModelForImageTextToText"):
         try:
             loader = getattr(transformers, loader_name)
             model = loader.from_pretrained(args.model_path, **loader_kwargs)
             break
-        except (OSError, ValueError, TypeError, AttributeError):
+        except (OSError, ValueError, TypeError, AttributeError) as exc:
+            load_errors.append(f"{loader_name}: {exc}")
             model = None
     if model is None:
+        details = "\n".join(f"    - {err}" for err in load_errors)
+        print(
+            "error: loading model\n"
+            f"  Cause:  failed to load model with available loaders\n"
+            f"  Errors:\n{details}\n"
+            "  Action: Check the model path and try a different loader\n"
+            "  Exit:   1",
+            file=sys.stderr,
+        )
         return None
     if not device_map_applied:
         model = model.to(args.device)

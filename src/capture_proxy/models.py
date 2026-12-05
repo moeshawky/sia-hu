@@ -340,7 +340,8 @@ class EmbeddingRequest(BaseModel):
     """OpenAI-compatible embedding request body.
 
     Attributes:
-        input: Text(s) to embed. Single string or list of strings.
+        input: Text(s) to embed. Single string, list of strings, or a
+            list of chat messages (one conversation, one embedding).
         model: Model identifier (non-empty).
         encoding_format: Encoding format — "float" (default) or "base64".
         stream: Streaming flag. Embeddings do not support streaming.
@@ -351,7 +352,7 @@ class EmbeddingRequest(BaseModel):
         - stream=True is rejected with 400 — embeddings never stream
     """
 
-    input: str | list[str]
+    input: str | list[str] | list[dict[str, Any]]
     model: str
     encoding_format: Literal["float", "base64"] = "float"
     stream: bool = False
@@ -416,8 +417,8 @@ class RerankRequest(BaseModel):
 
     Attributes:
         model: Model identifier (non-empty string).
-        query: Search query text (non-empty string).
-        documents: List of documents to rerank (non-empty list).
+        query: Search query text (non-empty string) or multimodal content dict.
+        documents: Non-empty list of strings or multimodal content dicts.
         top_n: Maximum number of top results to return (optional, >= 1).
         stream: Streaming flag. Rerank does not support streaming.
 
@@ -430,8 +431,8 @@ class RerankRequest(BaseModel):
     """
 
     model: str
-    query: str
-    documents: list[str]
+    query: str | dict[str, Any]
+    documents: list[str | dict[str, Any]]
     top_n: int | None = None
     stream: bool = False
 

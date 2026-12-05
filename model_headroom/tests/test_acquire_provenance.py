@@ -94,3 +94,47 @@ def test_unavailable_is_a_valid_class_not_an_error() -> None:
     )
     assert b.provenance.provenance_class == "unavailable"
     assert b.payload is None
+
+
+def _v1_shaped_dict() -> dict[str, object]:
+    """A hand-built document as ``to_dict`` wrote it before the additive keys."""
+    return {
+        "bundle_schema_version": "1",
+        "signal_name": "effective_rank",
+        "provenance": {
+            "provenance_class": "exact_checkpoint",
+            "source_url": None,
+            "source_revision": None,
+            "source_sha256": None,
+            "acquisition_method": "local_safetensors",
+            "artifact_path": "/models/qwen/model.safetensors",
+            "retrieved_at": "2026-12-01T00:00:00+00:00",
+            "applicability": "weight matrices as stored at the checkpoint commit",
+            "limitations": ["no activations"],
+            "assumptions": [],
+        },
+        "payload": None,
+    }
+
+
+def test_from_dict_loads_v1_shaped_dict_without_the_optional_keys() -> None:
+    """G14 round-2 C-1: the three additive optional keys default to None."""
+    bundle = EvidenceBundle.from_dict(_v1_shaped_dict())
+    assert bundle.signal_name == "effective_rank"
+    assert bundle.provenance.provenance_class == "exact_checkpoint"
+    assert bundle.provenance.limitations == ("no activations",)
+    assert bundle.provenance.evidence_class is None
+    assert bundle.provenance.mechanism is None
+    assert bundle.provenance.backend_version is None
+
+
+def test_from_dict_missing_required_key_is_rejected_by_name() -> None:
+    """Loud rejection of a missing required key survives the optional-key fix."""
+    v1 = _v1_shaped_dict()
+    assert isinstance(v1["provenance"], dict)
+    del v1["provenance"]["provenance_class"]  # type: ignore[index]
+    try:
+        EvidenceBundle.from_dict(v1)
+        raise AssertionError("a dict without provenance_class must not load")
+    except KeyError as error:
+        assert "provenance_class" in str(error)

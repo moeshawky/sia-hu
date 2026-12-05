@@ -13,6 +13,7 @@ from model_headroom.models.gguf_loader import (
     _GGUFModelConfig,
     extract_expert_weight_from_gguf,
     extract_gguf_weight_sample,
+    extract_gguf_weight_sample_with_peak,
     load_gguf_config,
 )
 from model_headroom.models.loader import _detect_model_format
@@ -345,3 +346,45 @@ class TestExtractGGUFWeightSample:
             )
         assert sample is not None
         assert sample.shape == (10, 50)
+
+    def test_with_peak_surfaces_declared_peak(self, tmp_path: Any) -> None:
+        gguf_path = tmp_path / "model.gguf"
+        gguf_path.write_bytes(b"fake")
+        reader = self._fake_reader("F32", 100, 50, "dense.weight")
+        with patch(
+            "model_headroom.models.gguf_loader.open_gguf_reader",
+            return_value=reader,
+        ):
+            result = extract_gguf_weight_sample_with_peak(
+                gguf_path, "dense.weight", max_rows=10, seed=42
+            )
+        assert result is not None
+        sample, peak_bytes = result
+        assert tuple(sample.shape) == (10, 50)
+        assert sample.dtype == torch.float32
+        # Declared peak is the full dequantisation materialisation rows*cols*4,
+        # independent of max_rows (the row cap bounds the output, not the peak).
+        assert peak_bytes == 100 * 50 * 4
+
+    def test_with_peak_matches_the_tensor_only_api(self, tmp_path: Any) -> None:
+        gguf_path = tmp_path / "model.gguf"
+        gguf_path.write_bytes(b"fake")
+        reader = self._fake_reader("F32", 100, 50, "dense.weight")
+        with patch(
+            "model_headroom.models.gguf_loader.open_gguf_reader",
+            return_value=reader,
+        ):
+            tensor_only = extract_gguf_weight_sample(
+                gguf_path, "dense.weight", max_rows=10, seed=42
+            )
+        with patch(
+            "model_headroom.models.gguf_loader.open_gguf_reader",
+            return_value=reader,
+        ):
+            with_peak = extract_gguf_weight_sample_with_peak(
+                gguf_path, "dense.weight", max_rows=10, seed=42
+            )
+        assert tensor_only is not None
+        assert with_peak is not None
+        sample, _peak = with_peak
+        assert torch.equal(tensor_only, sample)

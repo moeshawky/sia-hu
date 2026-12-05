@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import math
-
 import torch
 
 from model_headroom.models.types import GradientWeightPair
@@ -108,11 +106,27 @@ class TestGradWeightRatioEdge:
         assert result[0].z_score is None
 
     def test_zero_gradient(self) -> None:
+        # FIX-A2 contract change: a measured all-zero gradient is
+        # measured_zero (ratio 0.0), distinct from no_gradient (absent).
         pairs = [
             GradientWeightPair(
                 gradient=torch.zeros(10, 10),
                 weight=torch.ones(10, 10),
                 layer_name="zero_g",
+            ),
+        ]
+        result = analyze_grad_weight_ratios(pairs)
+        assert len(result) == 1
+        assert result[0].signal_status == "measured_zero"
+        assert result[0].ratio == 0.0
+        assert result[0].is_high_pressure is False
+
+    def test_absent_gradient_is_no_gradient(self) -> None:
+        pairs = [
+            GradientWeightPair(
+                gradient=None,
+                weight=torch.ones(10, 10),
+                layer_name="absent_g",
             ),
         ]
         result = analyze_grad_weight_ratios(pairs)
@@ -152,10 +166,10 @@ class TestGradWeightRatioEdge:
 
 
 class TestGradWeightRatioNaN:
-    def test_grad_weight_ratio_nan_weight_computed(self) -> None:
-        # NaN weight with finite grad: weight_norm=nan so ratio=nan, but the
-        # finiteness guard only inspects grad_norm, so the signal is still
-        # "computed" with ratio=nan (silent degradation — PINNED, not fixed).
+    def test_grad_weight_ratio_nan_weight_is_invalid_evidence(self) -> None:
+        # FIX-A2 contract change: a NaN weight norm is invalid evidence,
+        # never "computed" with a NaN ratio (the module invariant
+        # "all computed ratios >= 0.0" now holds unconditionally).
         pairs = [
             GradientWeightPair(
                 gradient=torch.ones(10, 10),
@@ -165,5 +179,5 @@ class TestGradWeightRatioNaN:
         ]
         result = analyze_grad_weight_ratios(pairs)
         assert len(result) == 1
-        assert result[0].signal_status == "computed"
-        assert math.isnan(result[0].ratio)
+        assert result[0].signal_status == "invalid_evidence"
+        assert result[0].ratio is None

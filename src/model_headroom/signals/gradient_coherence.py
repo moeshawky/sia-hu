@@ -45,6 +45,15 @@ def compute_gradient_coherence(
     are scalar norms (0-dim or single-element) are rejected for the same
     reason. Missing batches yield ``"insufficient_data"``, never zeros
     presented as computed.
+
+    State taxonomy (shared vocabulary with R-04 and R-09): every batch zero
+    yields ``"measured_zero"`` — an all-zero batch set is a measured dead
+    layer, never ``"computed"`` with an epsilon-clamped 0.0 standing in for
+    the undefined 0/0 cosine. Mixed inputs stay ``"computed"`` but only over
+    pair cosines whose endpoints both have nonzero norm; every pair excluded
+    for a zero-norm endpoint is counted in ``zero_norm_pairs_excluded`` and
+    never enters the mean as measured orthogonality. When no pair cosine is
+    defined the report is ``"insufficient_data"``, not a zero-meaned computed.
     """
     if len(gradients) < 2:
         return GradientCoherenceReport(
@@ -107,16 +116,56 @@ def compute_gradient_coherence(
                     "must be a full gradient tensor, not a scalar summary"
                 ),
             )
+        if not bool(torch.isfinite(g).all()):
+            return GradientCoherenceReport(
+                mean_cosine_similarity=0.0,
+                subspace_overlap=0.0,
+                variance_spectrum=0.0,
+                signal_status="invalid_evidence",
+                error_message=(
+                    "nonfinite gradient values (nan/inf) cannot support "
+                    "coherence: a NaN cosine is not a measurement"
+                ),
+            )
 
     try:
         n = len(gradients)
+        norms = [g.float().norm().item() for g in gradients]
+        zero_flags = [norm == 0.0 for norm in norms]
+        total_pairs = n * (n - 1) // 2
+        if all(zero_flags):
+            return GradientCoherenceReport(
+                mean_cosine_similarity=0.0,
+                subspace_overlap=0.0,
+                variance_spectrum=0.0,
+                signal_status="measured_zero",
+                zero_norm_pairs_excluded=total_pairs,
+            )
+
         sims: list[float] = []
+        excluded = 0
         for i in range(n):
             for j in range(i + 1, n):
+                if zero_flags[i] or zero_flags[j]:
+                    excluded += 1
+                    continue
                 sims.append(_cosine_similarity(gradients[i], gradients[j]))
+        if not sims:
+            return GradientCoherenceReport(
+                mean_cosine_similarity=0.0,
+                subspace_overlap=0.0,
+                variance_spectrum=0.0,
+                signal_status="insufficient_data",
+                error_message=(
+                    "no defined pair cosine: every batch pair has a "
+                    f"zero-norm endpoint ({sum(zero_flags)}/{n} zero-norm "
+                    "batches)"
+                ),
+                zero_norm_pairs_excluded=excluded,
+            )
 
-        mean_cos = sum(sims) / len(sims) if sims else 0.0
-        var_cos = sum((s - mean_cos) ** 2 for s in sims) / len(sims) if sims else 0.0
+        mean_cos = sum(sims) / len(sims)
+        var_cos = sum((s - mean_cos) ** 2 for s in sims) / len(sims)
         subspace_overlap = max(0.0, min(1.0, (mean_cos + 1.0) / 2.0))
 
         flat = [g.float().flatten() for g in gradients]
@@ -136,6 +185,7 @@ def compute_gradient_coherence(
             subspace_overlap=subspace_overlap,
             variance_spectrum=variance_spectrum,
             signal_status="computed",
+            zero_norm_pairs_excluded=excluded,
         )
     except Exception as e:
         return GradientCoherenceReport(

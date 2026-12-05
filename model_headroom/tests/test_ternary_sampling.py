@@ -120,18 +120,20 @@ class TestSampleWeightForEffectiveRank:
         assert results == []
 
     def test_file_not_found(self, tmp_path: Any) -> None:
-        with pytest.raises(_GGUFLoadError):
+        with pytest.raises(_GGUFLoadError) as exc_info:
             sample_weight_for_effective_rank(
                 tmp_path / "missing.gguf", ["any.weight"], max_rows=32, seed=42
             )
+        assert exc_info.value.error_type == "file_not_found"
 
     def test_invalid_file(self, tmp_path: Any) -> None:
         bad_file = tmp_path / "bad.gguf"
         bad_file.write_bytes(b"not gguf")
-        with pytest.raises(_GGUFLoadError):
+        with pytest.raises(_GGUFLoadError) as exc_info:
             sample_weight_for_effective_rank(
                 bad_file, ["any.weight"], max_rows=32, seed=42
             )
+        assert exc_info.value.error_type == "invalid_gguf"
 
     def test_multiple_tensors(self, tmp_path: Any) -> None:
         shape = [16, 32]

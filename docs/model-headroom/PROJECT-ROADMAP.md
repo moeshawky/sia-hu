@@ -1083,6 +1083,58 @@ preserved.
 
 ---
 
+## 27. Release-candidate wave — commits `97415db`..`aa91aad` (2026-12-04/05)
+
+Wave record for this release, measured from the commits themselves (message bodies and diffs
+are the evidence; every row is reproducible with `git show <sha>`). This wave supersedes the
+counts in § 3.1/§ 3.4: at `aa91aad` the verify env reports **`mypy src/` 82 files** and
+**root `pytest` 1363 passed / 53 skipped** (recorded in the `aa91aad` commit message; the root
+`testpaths` is `model_headroom/tests` + `tests`, `pyproject.toml:106`).
+
+| Commit | Date | What changed (measured from commit) |
+|--------|------|--------------------------------------|
+| `97415db` | 2026-12-04 | GGUF ternary sampling input truthfulness: missing path raises `file_not_found`, unparseable propagates `invalid_gguf`, valid-file-without-tensor returns `[]` (CLI projection-fallback preserved); tests assert `error_type`, not the base class |
+| `8e46dee` | 2026-12-04 | **Five-state gradient evidence taxonomy**: `measured_zero` / `invalid_evidence` / `no_gradient` arms on R-04/R-08/R-09 report statuses (`models/types.py:240`, `:311`, `:327`); an all-zero gradient is no longer filed as absent evidence; nonfinite inputs guarded before scoring; carrier `gradient_status` validated against the vocabulary — unknown loads as `None`, never laundered |
+| `976015d` | 2026-12-04 | **Paired verdict integrity**: direction-oriented per-key aggregation with conservative rollup (units never averaged across); epsilon band so rounding noise cannot count as improvement; `INCONCLUSIVE` on unknown metric direction; SUPPORTED and REFUTED gated symmetrically; `coverage_gap` reported as `coverage_gap`; `declared_memory_budget_gb` separated from `measured_overhead_gb` (`paired/decision.py:49-54`, `:85`, `:160-161`); comparisons blocked on missing fingerprint/checkpoint/coverage |
+| `6992fd1` | 2026-12-05 | Six REQUIRED fixes from the independent diff audit of `976015d`: F1 unhashable status values become "unknown", not `TypeError`; F2 `gradient_status_raw` gets real writers (raw text stored when validation fails); F4 all-zero R-08 batch sets → `measured_zero` (0/0 cosine no longer laundered as measured orthogonality), zero-norm pair exclusions counted; F9 `ProbeBudget` docstring downscaled to what the code does |
+| `0dd5f99` | 2026-12-05 | **Evidence interop on existing contracts** (no new schema): `EvidenceBundle.to_dict`/`from_dict` with `bundle_schema_version` "1" (a mismatch raises `ValueError` naming both versions); `UnserializablePayloadError` replaces silent `repr` persistence; `EvidenceProvenance` gains additive `evidence_class`/`mechanism`/`backend_version` — machine-readable classes `A`/`B`/`C1`–`C4` at `acquire/provenance.py:49`, never guessed (`:91`); I-2 guard: probe-originated evidence claiming `exact_checkpoint` is rejected |
+| `e70fd42` | 2026-12-05 | **Capability registry**: `capabilities.py`, seven frozen records, statuses `{VERIFIED, AVAILABLE_BUT_UNTESTED, UNSUPPORTED, BLOCKED, UNAVAILABLE}` (`:63-76`), retention tiers L0/L1/L2 (`:27-30`); a `VERIFIED` record without an executed-proof pointer cannot be constructed (`:176`) — the verification lie is structurally impossible. Two VERIFIED paths (verify env, 2026-12-05, Qwen2.5-VL-3B-Instruct): `instrumented_forward` (native transformers hooks, 36 FFN containers, 108 measurement points, one real forward, device=cuda) and `offline_evidence_import` (bundle re-import in a fresh torch-blocked subprocess). CLI: `--capabilities` / `--capabilities-json` (`cli.py:242-254`, dispatch `:568-577`). Commit-recorded chain: mypy 82 files, pytest 1345 passed / 13 skipped |
+| `f9c2325` | 2026-12-05 | **WS-C W0 — golden lock**: 8 fixtures G1–G8 generated in a clean worktree at `0dd5f99` before any profile code existed (`golden/MANIFEST.json:77` pins `golden_base_commit`); canonicalization drops `timestamp`/`duration_seconds`, floats at 12 places; 3-tier regression suite (frozen-field byte identity / additive-key allowlist / profile isolation) with an **in-suite falsifiability control** — perturbing `DEFAULT_SIGNAL_WEIGHTS` must turn the suite red |
+| `aa91aad` | 2026-12-05 | **Bounded weight sampling with declarable peak** (FIX-E1): row indices drawn first, read back via `get_slice` contiguous runs — the read scales with the sample, not the population; documented fallback (no `get_slice`, `run_count*2 > rows`, unknown itemsize) shares the RNG draw, so per-seed rows are identical across paths. Probe 4096×4096 f32, `max_rows=8`, seed 42: bounded declared peak **262,144 B** vs fallback **67,239,936 B** (256×); sample sha256 `f88c4a4d…829d` identical across bounded, fallback, and records-sibling paths. `WeightSamplingRecord` (frozen) declares population, method, sample size, `peak_bytes` with source `"declared"`. **Honest deviation, declared:** on safetensors 0.8.0 `get_tensor` is lazy-mmap, so the expected 64 MB eager-copy peak did NOT reproduce as RSS (~5 MB call-retained on both paths) — the deliverable is contractual boundedness plus honest peak declaration, not a measured RSS win. GGUF: `extract_gguf_weight_sample_with_peak` surfaces the honest full-dequantization peak `rows*cols*4`; the old fn drops its "bounded" aspiration. `FFNChannelStats` gains additive `input_dtype`/`tokens_per_row` (defaults `None` — the hook converts to float32; fabricating it would be false provenance). Commit-recorded chain: ruff 0, format 0, mypy 0 (82 files), pytest **1363 passed / 53 skipped** |
+
+### WS-C measurement profiles — IN FLIGHT in this release
+
+W0 (`f9c2325`) is committed. W1–W3 (profiles registry, orchestrator wiring, CLI flags) were
+**being implemented concurrently as this section was written (2026-12-05)** — in the working tree,
+**not yet committed**, IN FLIGHT per § 2 until integrated: `analysis/profiles.py` (634 lines,
+five-spec `PROFILE_REGISTRY` at `:97-153`), the additive `SignalResult.status` `measured_zero`
+arm (`models/types.py`), the orchestrator wiring (`analysis/orchestrator.py`), and new tests
+(`test_profiles_registry.py`, golden-suite Tier-3 updates). `cli.py` carried **no `--profile` /
+`--intervention-record` yet** at write time (grep exit 1, working tree and `aa91aad`). What ships:
+the profile VIEW documented in `measurement-ontology.md` § 7, the two CLI flags, conditional
+additive JSON keys (`measurement_profile`, `profile_view`), and the always-emitted
+`measured_zero` disclosure under the frozen legacy default. The lead verifies this inventory
+against the integrated commits. The central falsification
+condition: if `--profile` ever changes `overall_headroom_score` or `coverage_metrics` for the
+same inputs, the golden suite (`test_profile_legacy_golden.py`) goes red — that is the design's
+kill criterion, and the suite is proven falsifiable by its own in-suite control.
+
+### Wave status-vocabulary note
+
+`SignalResult.status` is a **12-value** literal at `aa91aad` (`models/types.py:341-354`); the
+WS-C W1 change adds the 13th arm `measured_zero` (IN FLIGHT). The gradient-family reports have
+carried `measured_zero`/`invalid_evidence`/`no_gradient` arms since `8e46dee` (`:240`, `:311`,
+`:327`). The five-state taxonomy and the paired-verdict fields above are the wave's durable
+contract changes; nothing in this wave renames or removes an existing status value.
+
+**E-2 follow-up (G14 round-2 audit, 2026-12-05):** `with_records`/`with_peak` and
+`WeightSamplingRecord` have no non-test consumer at this HEAD — accepted library-only
+status; re-visit integration when a shipped surface begins reading the record.
+
+---
+
+
+
 ## Appendix A — Measurement log (2026-11-15)
 
 | Measurement | Command / source | Result |

@@ -1,0 +1,99 @@
+{
+  "schema": "wsg.release-gap-ledger/1",
+  "compiled_at": "2026-12-05",
+  "head": "dfa0ed00269e74b5d5251decc59d228a5cf4e675",
+  "status_vocabulary": ["deferred", "accepted-limitation", "operator-decision", "closed-with-evidence"],
+  "gaps": [
+    {
+      "id": "gap-01",
+      "title": "Carrier test suite restoration: public lineage carried 48 files under capture-proxy/ (36 of them tests); root tests/ now imports capture_proxy in 7 files; carrier coverage 41.9%",
+      "status": "deferred",
+      "provenance": "/tmp/opencode/verif/public_sorted.txt (48 capture-proxy/ paths, 36 under tests/, re-counted 2026-12-05); /tmp/opencode/verif/cov2.txt (capture_proxy 41.9%, 2026-12-04, per-package aggregation independently re-derived); /tmp/opencode/wsg-scratchpad.md S4/S7; ARCHITECTURAL-DECISIONS.md ADR-8",
+      "suggested_next": "Port or rewrite the 36 public-lineage carrier test files into root tests/ next wave; no fail_under gate exists, so add one at the same time if enforcement is wanted."
+    },
+    {
+      "id": "gap-02",
+      "title": "CLI pair-file provenance default: a --weight-pairs-file load defaults source_type='measured' unless --weight-pairs-source-type overrides; an operator feeding synthetic pairs over-claims",
+      "status": "accepted-limitation",
+      "provenance": "src/model_headroom/cli.py:825-827 (default applied when flag is None; read at dfa0ed0); /tmp/opencode/deliverables/ACCEPTANCE-RESULTS.md surprise 1",
+      "suggested_next": "Default to 'fixture' (conservative side of the pair) at the next contract-revision opportunity, or warn when the flag is absent; the override already exists and is documented."
+    },
+    {
+      "id": "gap-03",
+      "title": "EvidenceStore verify tamper-semantics: integrity hash covers the re-serialized parsed JSON, so whitespace/key-order edits to a stored artifact are invisible to verify; semantic tampering is caught",
+      "status": "accepted-limitation",
+      "provenance": "src/model_headroom/analysis/evidence_store.py:173 (def verify; hash over re-serialized parse, :173-181 region); /tmp/opencode/deliverables/ACCEPTANCE-RESULTS.md harness-error 2 + surprise 2 (demonstrated: value mutation detected twice, whitespace not)",
+      "suggested_next": "Document-level note only (behavior is coherent: parsed content is the protected property); byte-exact mode would need canonical serialization at store time."
+    },
+    {
+      "id": "gap-04",
+      "title": "load_gguf_config requires {arch}.expert_count for every architecture except the two names in _DENSE_ARCHITECTURES ('qwen3_5_text','qwen35'): a dense llama-style GGUF without the field takes missing_metadata even though the arch is dense",
+      "status": "accepted-limitation",
+      "provenance": "src/model_headroom/models/gguf_loader.py:65 (frozenset, read at dfa0ed0; WS-F cited :439-453 at 64b845e — same blob since aa91aad, current lines :521-525 + _read_metadata_int None-raise); /tmp/opencode/deliverables/ACCEPTANCE-RESULTS.md surprise 3 (observed live in the step-9 trinity)",
+      "suggested_next": "Extend the dense-arch allow-list (llama and friends) once a real dense llama GGUF is available to verify against — the GGUF sub-path is itself AVAILABLE_BUT_UNTESTED, so widen it on measurement, not on hope."
+    },
+    {
+      "id": "gap-05",
+      "title": "Orphan window in the headroom writer: the weight-pairs file is written before CapturedHeadroom (pydantic) validation, so a rejected sidecar leaves the pair file behind with exit 0",
+      "status": "accepted-limitation",
+      "provenance": "/tmp/opencode/deliverables/ACCEPTANCE-RESULTS.md step-8 orphan-artifact observation + surprise 4 (production ids are UUIDs upstream, so confined to manual/synthetic drivers); acceptance_raw.log attempt-1 record",
+      "suggested_next": "Validate before writing (write sidecar first, then pairs) in the next carrier-touching wave; pair files without sidecars are identifiable and safely GC-able by capture_id."
+    },
+    {
+      "id": "gap-06",
+      "title": "WeightSamplingRecord / with_records / with_peak are library-only: zero non-test consumers at this HEAD (E-2, accepted by design at landing)",
+      "status": "accepted-limitation",
+      "provenance": "/tmp/opencode/redit-scratchpad.md CHECK E (E-2); /tmp/opencode/g14close-scratchpad.md (E-2: accepted, no code fix); docs/model-headroom/PROJECT-ROADMAP.md § 27 tail note",
+      "suggested_next": "Integration-guard the record (golden or consumer test) when a shipped surface begins reading it; until then the surface is opt-in by design and not release-blocking."
+    },
+    {
+      "id": "gap-07",
+      "title": "DeBERTa support implemented but unverified against a real model (P6 UNKNOWN doctrine-gate label); naming unverified",
+      "status": "accepted-limitation",
+      "provenance": "AGENTS.md Part 3 Gotchas ('DeBERTa naming unverified — P6 UNKNOWN'); /tmp/opencode/final/chain_summary.txt skip line 16 (deberta-base absent -> test_integration_real_models skips)",
+      "suggested_next": "Verify against a real DeBERTa checkpoint when the model is on the machine; the integration test already gates on model presence."
+    },
+    {
+      "id": "gap-08",
+      "title": "Workflow edits pending operator call: ci.yml:37-43 bare 'uv run' (re-locks as a side effect; repo rule is --locked); publish.yml:41 forbidden tuple stale vs the 13-path public exclusion set (11 paths missing); publish.yml wheel step prints names and asserts nothing",
+      "status": "operator-decision",
+      "provenance": ".github/workflows/ci.yml:37-43 (read at dfa0ed0); .github/workflows/publish.yml:41 (forbidden tuple measured); /tmp/opencode/deliverables/PUBLICATION-MANIFEST.json needed_edits_followup_only; /tmp/opencode/wsg-scratchpad.md S4/S7",
+      "suggested_next": "Operator edits the two workflow files in or after the release commit: --locked everywhere, forbid list aligned to the public .gitignore's 13 paths, mirror the sdist forbidden-scan onto the wheel."
+    },
+    {
+      "id": "gap-09",
+      "title": "paired/instrument.py:197 floors max_rows at 1: a byte budget smaller than one row still reads one row (over-budget); the surrounding CaptureManifest recorder wiring is deferred",
+      "status": "accepted-limitation",
+      "provenance": "src/model_headroom/paired/instrument.py:197 (read at dfa0ed0); 0dd5f99 body ('proposal 4 ... recorder unwired, deferred'); /tmp/opencode/guardian-scratchpad.md wiring inventory",
+      "suggested_next": "Return an empty selection when bytes_per_row > max_bytes once the recorder is wired; harmless today because the floor branch is only reachable through sub-row budgets."
+    },
+    {
+      "id": "gap-10",
+      "title": "Tag history quirk: git tag shows only v0.6.0 — 0.7.0b1 and 0.7.0b2 were shipped to PyPI without tags; the release line has no tag anchor back through the prereleases",
+      "status": "accepted-limitation",
+      "provenance": "'git tag' output at dfa0ed0 (measured 2026-12-05); /tmp/opencode/wsg-scratchpad.md S1 (0.7.0b2 declared at 52d38d8, no tag)",
+      "suggested_next": "Tag v0.7.0b3 on the release commit (PUBLISH-RUNBOOK step 3) and adopt tag-before-publish for every future index upload."
+    },
+    {
+      "id": "gap-11",
+      "title": "Carrier doc freshness: docs/capture-proxy/README.md line 5 carries version 0.7.0b3 but 'Last Verified: 2026-11-23 UTC' — 12 days stale at release; its route/flag inventory has not been re-walked against HEAD",
+      "status": "deferred",
+      "provenance": "docs/capture-proxy/README.md:5 (read at dfa0ed0)",
+      "suggested_next": "Re-verify the carrier README against src/capture_proxy at the next carrier wave and bump the Last Verified line with the command that proved it."
+    },
+    {
+      "id": "gap-12",
+      "title": "Cross-device golden caveat: goldens and profile-identity claims are bit-exact only WITHIN a device; CPU vs CUDA reruns of the identical command differ ~1e-4 (R-03 rank 30.4611 vs 30.4612)",
+      "status": "accepted-limitation",
+      "provenance": "/tmp/opencode/deliverables/ACCEPTANCE-RESULTS.md degraded-G row + surprise 6; round-2 CHECK B (identity proven on one device)",
+      "suggested_next": "Any CI matrix that spans devices must compare frozen floats with tolerance; state the caveat wherever goldens are consumed (done here, in VERIFICATION-RESULTS.json, and RELEASE-READINESS.md)."
+    },
+    {
+      "id": "gap-13",
+      "title": "E-1 closed with evidence: sliced-path peak_bytes upper bound confirmed on a real CUDA device — declared 4,194,304 B >= live allocator transient 2,097,152 B (BF16 parent, device!=cpu branch measured); CPU exact copy-count replay 4,194,304 B == declared (tight)",
+      "status": "closed-with-evidence",
+      "provenance": "probe /tmp/opencode/e1cuda-probe.py (output /tmp/opencode/e1cuda-probe-output.json, verdict CONFIRMED; run 2026-12-05 at HEAD fab92b7 in /opt/dlami/nvme/sia-hu-verify, torch 2.15.0+cu132, NVIDIA RTX PRO 6000 Blackwell): real entry sample_safetensors_weights_with_records (src/model_headroom/models/safetensors_sampling.py:391, sliced path :368-381) on Qwen2.5-VL-3B-Instruct model.layers.0.mlp.gate_proj.weight BF16 [11008,2048], max_rows=256, seed=42; instrument torch.cuda.reset_peak_memory_stats + max_memory_allocated delta after warm-up (caching-allocator scope: excludes CUDA context, pinned host staging, CPU chunk reads; RSS deliberately not used); returned sample cuda:0 float32 confirms the device branch ran; measured_peak_reserved 20,971,520 B reported as allocator pool rounding, not used as the byte instrument; CPU contrast leg = exact copy-count replay of :368-374 via the module's own _draw_rows/_contiguous_runs (253 runs: chunks 1,048,576 + concat 1,048,576 + F32 conversion 2,097,152 = declared)",
+      "suggested_next": "Optionally promote the CUDA leg to a device-presence-gated integration test; until then this closure is provenance, not a CI guard. Note for anyone re-running: on torch 2.15.0+cu132 Tensor.to(device,dtype) fuses the H2D move and the cast, so the device transient is exactly the F32 conversion copy — the CPU exact-byte leg, not the device leg, is what pins the conversion term (pre-fix declaration 2,097,152 B would sit at zero headroom on device while already broken against the 4,194,304 B CPU replay)."
+    }
+  ]
+}

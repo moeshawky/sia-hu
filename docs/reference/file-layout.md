@@ -96,7 +96,8 @@ tests/                       → root tests (sia CLI, sync, publish, doctor)
 capture-proxy/              → carrier subtree (kept artifacts only)
   tests/                    → carrier pytest tests
   config/capture-proxy.toml → canonical default config
-  docs/tickets/             → live ticket ledger (10, unique)
+  docs/tickets/             → live ticket ledger (6, unique: 002-006 + EMO-001;
+                               INDEX.md and LEDGER.md are not tickets)
 
 scripts/                    → root operational tools
   capture_query.py          → capture-corpus query tool (relocated from nested tree)

@@ -20,7 +20,13 @@ from model_headroom.signals.grad_weight_ratio import analyze_grad_weight_ratios
 
 
 class TestSyntheticGradients:
-    """Synthetic (all-zero) gradients must not pass as measured evidence."""
+    """Synthetic (all-zero) gradients must not pass as measured evidence.
+
+    Contract change (FIX-A2): a measured all-zero gradient now reports
+    ``measured_zero`` (a real dead-layer measurement with ratio 0.0),
+    distinct from ``no_gradient`` (absent evidence). It still never
+    reports ``computed``.
+    """
 
     def test_all_zero_gradient_is_not_computed(self) -> None:
         pairs = [
@@ -31,7 +37,8 @@ class TestSyntheticGradients:
             )
         ]
         data = analyze_grad_weight_ratios(pairs)
-        assert data[0].signal_status == "no_gradient"
+        assert data[0].signal_status == "measured_zero"
+        assert data[0].signal_status != "computed"
         sr = SignalResult(
             signal_name="grad_weight_ratio",
             status=data[0].signal_status,
@@ -53,10 +60,19 @@ class TestSyntheticGradients:
 
 
 class TestValidZeroGradients:
-    """Genuine zero gradients (from backward) are distinguishable from missing."""
+    """A measured all-zero gradient is distinguishable from an absent one.
 
-    def test_zero_gradient_has_no_gradient_status(self) -> None:
-        # A real backward pass producing all zeros → no_gradient (not skipped/error)
+    Contract change (FIX-A2): this class previously asserted ``no_gradient``
+    for a measured zero while its docstring claimed distinguishability. The
+    corrected contract reports ``measured_zero`` with ratio 0.0; the
+    absent-gradient case (``no_gradient``) is asserted separately in
+    test_signals_grad_weight_ratio.py::test_zero_gradient.
+    """
+
+    def test_zero_gradient_is_measured_zero_not_no_gradient(self) -> None:
+        # A real backward pass producing all zeros is the strongest
+        # dead-layer signal: measured_zero, never collapsed into
+        # no_gradient (absent evidence) and never skipped/error.
         pairs = [
             GradientWeightPair(
                 gradient=torch.zeros(4, 4),
@@ -65,8 +81,17 @@ class TestValidZeroGradients:
             )
         ]
         data = analyze_grad_weight_ratios(pairs)
-        assert data[0].signal_status == "no_gradient"
+        assert data[0].signal_status == "measured_zero"
+        assert data[0].ratio == 0.0
+        assert data[0].signal_status != "no_gradient"
         assert data[0].signal_status != "skipped"
+        sr = SignalResult(
+            signal_name="grad_weight_ratio",
+            status=data[0].signal_status,
+            data=data,
+            duration_seconds=0.0,
+        )
+        assert _score_signal(sr) is None
 
 
 class TestMissingSignalsNoReward:

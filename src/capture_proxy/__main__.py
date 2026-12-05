@@ -649,6 +649,8 @@ def _status(pid_file: Path, config: dict[str, object]) -> int:
         return 1
     if not _pid_alive(pid):
         print(f"capture-proxy: stale pid file (pid {pid} not running)")
+        pid_file.unlink(missing_ok=True)
+        pid_file.with_name("proxy.info.json").unlink(missing_ok=True)
         return 1
     info = _read_info_file(pid_file.with_name("proxy.info.json"))
     if info is not None and str(info.get("pid")) == str(pid):
@@ -1074,7 +1076,7 @@ def main(args: list[str] | None = None) -> int:
         }
         return _daemonize(args, pid_file, log_file, resolved)
 
-    uvicorn.run(create_app(), host=host, port=port, log_level="info")
+    uvicorn.run(create_app(config), host=host, port=port, log_level="info")
     return 0
 
 

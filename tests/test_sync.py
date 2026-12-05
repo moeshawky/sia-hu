@@ -10,6 +10,8 @@ import contextlib
 import fcntl
 import os
 import signal
+import subprocess
+import sys
 import threading
 import time
 from typing import TYPE_CHECKING
@@ -21,6 +23,17 @@ if TYPE_CHECKING:
     import pytest
 
 from capture_proxy import sync as sync_mod
+
+
+def _dead_pid() -> int:
+    """Return a PID guaranteed not to be running (a just-exited subprocess).
+
+    Avoids host-coupled hardcoded PIDs (e.g. 999999) that may be alive on some
+    machines, which would flip ``_pid_alive`` and make the test flaky.
+    """
+    proc = subprocess.Popen([sys.executable, "-c", "pass"])
+    proc.wait()
+    return proc.pid
 
 
 def _base_args(tmp_path: Path) -> list[str]:
@@ -445,7 +458,7 @@ def test_sync_daemon_start_in_progress_message(tmp_path: Path, capsys) -> None:
 def test_sync_stop_removes_pid(tmp_path: Path) -> None:
     """--sync-stop stops loop and removes sync.pid."""
     pid_file = tmp_path / "sync.pid"
-    pid_file.write_text("999999\n")  # not running -> already stopped
+    pid_file.write_text(f"{_dead_pid()}\n")  # not running -> already stopped
     from capture_proxy.__main__ import main
 
     rc = main(args=["--sync-stop", "--sync-pid-file", str(pid_file)])
@@ -463,7 +476,7 @@ def test_sync_status(tmp_path: Path) -> None:
     assert rc == 1
 
     # Stale PID.
-    pid_file.write_text("999999\n")
+    pid_file.write_text(f"{_dead_pid()}\n")
     rc = main(args=["--sync-status", "--sync-pid-file", str(pid_file)])
     assert rc == 1
 

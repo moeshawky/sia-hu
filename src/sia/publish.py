@@ -28,10 +28,17 @@ def _redact(value: str) -> str:
 
 
 def _git(args: list[str]) -> subprocess.CompletedProcess[str]:
-    """Run a git command, capturing output without raising on non-zero rc."""
-    return subprocess.run(  # noqa: S603 - explicit argv, no shell; _GIT_BIN is absolute
-        [_GIT_BIN, *args], capture_output=True, text=True, check=False
-    )
+    """Run a git command, capturing output without raising on non-zero rc.
+
+    Mirrors ``sia.doctor._git``: a missing git binary returns rc 127 instead of
+    raising ``FileNotFoundError``, so publish never surfaces a raw traceback.
+    """
+    try:
+        return subprocess.run(  # noqa: S603 - explicit argv, no shell; _GIT_BIN is absolute
+            [_GIT_BIN, *args], capture_output=True, text=True, check=False
+        )
+    except FileNotFoundError:
+        return subprocess.CompletedProcess([_GIT_BIN, *args], 127, "", "git not found")
 
 
 def main(args: list[str] | None = None) -> int:
@@ -106,6 +113,21 @@ def main(args: list[str] | None = None) -> int:
     push_cmd = ["push", "-u", "origin", branch]
     print("git " + " ".join(_redact(c) for c in push_cmd))
     if not parsed.dry_run:
+        # Re-check dirty state immediately before push to close the TOCTOU
+        # window between the initial check and the push (N-04). With
+        # --allow-dirty the operator explicitly accepts dirty state, so no
+        # refusal here.
+        if not parsed.allow_dirty:
+            proc = _git(["status", "--porcelain"])
+            if proc.stdout.strip():
+                print(
+                    "error: working tree became dirty before push\n"
+                    "  Cause:  uncommitted changes appeared after the initial check\n"
+                    "  Action: Commit or stash first, or use --allow-dirty to override\n"
+                    "  Exit:   1",
+                    file=sys.stderr,
+                )
+                return 1
         proc = _git(push_cmd)
         if proc.returncode != 0:
             message = _redact(proc.stderr.strip() or proc.stdout.strip())
@@ -125,8 +147,12 @@ def main(args: list[str] | None = None) -> int:
     # 6. Verify remote ref matches local HEAD
     local_sha = _git(["rev-parse", "HEAD"]).stdout.strip()
     remote_proc = _git(["ls-remote", "origin", f"refs/heads/{branch}"])
-    remote_lines = remote_proc.stdout.strip().splitlines()
-    remote_sha = remote_lines[0].split()[0] if remote_lines else ""
+    remote_sha = ""
+    for line in remote_proc.stdout.strip().splitlines():
+        parts = line.split()
+        if len(parts) >= 2 and parts[1] == f"refs/heads/{branch}":
+            remote_sha = parts[0]
+            break
     if not remote_sha or remote_sha != local_sha:
         print(
             "error: push verification failed\n"

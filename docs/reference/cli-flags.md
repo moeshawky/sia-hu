@@ -33,7 +33,7 @@ equivalents). No Python code changes are proposed here.
 | `--pid-file PATH` | Override daemon PID path | — |
 | `--log-file PATH` | Override daemon log path | — |
 
-### capture-proxy sync flags (native `--sync`, replacing removed `rclone-sync-captures.sh`)
+### capture-proxy sync flags (native `--sync`; `rclone-sync-captures.sh` still exists, coexists — not removed)
 
 | Flag | Purpose | Env equivalent |
 |------|---------|----------------|

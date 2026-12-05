@@ -95,6 +95,8 @@ class ComparisonReport:
     measured_layer_count: int
     comparable_layer_count: int
     warnings: tuple[str, ...]
+    checkpoint_match: bool | None = None
+    decision_grade: bool = False
 
 
 def compare_documents(
@@ -120,6 +122,22 @@ def compare_documents(
         if cand_fp is None:
             missing.append("candidate")
         warnings.append(f"input fingerprint unknown on {', '.join(missing)}")
+
+    ref_ckpt = reference.checkpoint_hash
+    cand_ckpt = candidate.checkpoint_hash
+    if ref_ckpt is not None and cand_ckpt is not None:
+        if ref_ckpt != cand_ckpt:
+            msg = f"checkpoint mismatch: reference={ref_ckpt}, candidate={cand_ckpt}"
+            raise ComparisonError(msg)
+        checkpoint_match: bool | None = True
+    else:
+        checkpoint_match = None
+        missing_ckpt: list[str] = []
+        if ref_ckpt is None:
+            missing_ckpt.append("reference")
+        if cand_ckpt is None:
+            missing_ckpt.append("candidate")
+        warnings.append(f"checkpoint hash unknown on {', '.join(missing_ckpt)}")
 
     ref_by_name = {layer.layer_name: layer for layer in reference.layers}
     cand_by_name = {layer.layer_name: layer for layer in candidate.layers}
@@ -363,6 +381,19 @@ def compare_documents(
 
     outliers: tuple[ActivationOutlierReport, ...] = ()
 
+    decision_grade = (
+        fingerprint_match is True and checkpoint_match is True and coverage is not None
+    )
+    if not decision_grade:
+        reasons: list[str] = []
+        if fingerprint_match is not True:
+            reasons.append("input fingerprint unknown")
+        if checkpoint_match is not True:
+            reasons.append("checkpoint hash unknown")
+        if coverage is None:
+            reasons.append("coverage unknown")
+        warnings.append("comparison is not decision-grade: " + "; ".join(reasons))
+
     return ComparisonReport(
         reference_model_id=reference.model_id,
         candidate_model_id=candidate.model_id,
@@ -375,6 +406,8 @@ def compare_documents(
         measured_layer_count=measured_layer_count,
         comparable_layer_count=comparable_layer_count,
         warnings=tuple(warnings),
+        checkpoint_match=checkpoint_match,
+        decision_grade=decision_grade,
     )
 
 

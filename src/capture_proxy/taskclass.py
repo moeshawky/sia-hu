@@ -360,7 +360,7 @@ def _classify_rerank(request: dict[str, Any]) -> TaskClassification | None:
     """Second-pass structural test for a rerank task call.
 
     Keys on payload structure alone: a rerank body carries a ``query``
-    string alongside a ``documents`` array. A chat body that merely uses
+    string or dict alongside a ``documents`` array. A chat body that merely uses
     the words "query" and "documents" in prose has neither key at the top
     level and cannot satisfy this rule.
 
@@ -373,13 +373,13 @@ def _classify_rerank(request: dict[str, Any]) -> TaskClassification | None:
     """
     query = request.get("query")
     documents = request.get("documents")
-    if not isinstance(query, str) or not isinstance(documents, list):
+    if not isinstance(query, (str, dict)) or not isinstance(documents, list):
         return None
     return TaskClassification(
         task="rerank",
         rule="payload_keys.query+documents",
         evidence={
-            "query_type": "str",
+            "query_type": type(query).__name__,
             "documents_count": len(documents),
             "top_n": request.get("top_n"),
         },

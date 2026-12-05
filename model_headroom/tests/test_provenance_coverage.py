@@ -83,9 +83,9 @@ def test_gradient_effective_rank_basic() -> None:
     assert rep.r50 <= rep.r90 <= rep.r95 <= rep.r99
     g_zero = torch.zeros(8, 8)
     rep2 = compute_gradient_effective_rank(g_zero)
-    assert rep2.signal_status == "degenerate"
+    assert rep2.signal_status == "measured_zero"
     rep3 = compute_gradient_effective_rank(torch.ones(4))
-    assert rep3.signal_status == "degenerate"
+    assert rep3.signal_status == "no_gradient"
 
 
 def test_gradient_coherence_basic() -> None:

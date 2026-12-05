@@ -54,18 +54,18 @@ def _tools_absent(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(shutil, "which", lambda tool: None)
 
 
-def _config_valid(tmp_path: Path) -> Path:
+def _config_valid(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     cfg = tmp_path / "config.toml"
     cfg.write_text(
         "port = 8000\nupstream_url = 'http://localhost:11434'\n", encoding="utf-8"
     )
-    sia.doctor._CONFIG_PATH = cfg
+    monkeypatch.setattr(sia.doctor, "_CONFIG_PATH", cfg)
     return cfg
 
 
 def _git_ok(fake_git: _Git) -> None:
     fake_git.set("--version", rc=0, out="git version 2.43.0")
-    fake_git.set("rev-parse", "--show-toplevel", rc=0, out="/repo")
+    fake_git.set("rev-parse", "--show-toplevel", rc=0, out=os.getcwd())
     fake_git.set("symbolic-ref", "--short", "HEAD", rc=0, out="main")
     fake_git.set(
         "remote", "get-url", "origin", rc=0, out="http://moe:gtok@host/moe/sia-hu.git"
@@ -78,7 +78,7 @@ def test_doctor_all_pass(
     """Every check passes → exit 0."""
     _tools_present(monkeypatch)
     _git_ok(fake_git)
-    _config_valid(tmp_path)
+    _config_valid(tmp_path, monkeypatch)
 
     rc = sia.doctor.main([])
     assert rc == 0
@@ -89,7 +89,7 @@ def test_doctor_git_missing(
 ) -> None:
     """git not on PATH → error names fix command, exit 1."""
     _tools_absent(monkeypatch)
-    _config_valid(tmp_path)
+    _config_valid(tmp_path, monkeypatch)
 
     rc = sia.doctor.main([])
     assert rc == 1
@@ -101,7 +101,7 @@ def test_doctor_inside_package_dir(
     """cwd inside a package dir → refusal, exit 1."""
     _tools_present(monkeypatch)
     _git_ok(fake_git)
-    _config_valid(tmp_path)
+    _config_valid(tmp_path, monkeypatch)
     monkeypatch.setattr(os, "getcwd", lambda: "/repo/capture-proxy")
 
     rc = sia.doctor.main([])
@@ -117,22 +117,37 @@ def test_doctor_no_origin(
     fake_git.set("rev-parse", "--show-toplevel", rc=0, out="/repo")
     fake_git.set("symbolic-ref", "--short", "HEAD", rc=0, out="main")
     fake_git.set("remote", "get-url", "origin", rc=1, err="no such remote")
-    _config_valid(tmp_path)
+    _config_valid(tmp_path, monkeypatch)
 
     rc = sia.doctor.main([])
     assert rc == 1
 
 
-def test_doctor_root_pyproject(
+def test_doctor_missing_wheel_package(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake_git: _Git
 ) -> None:
-    """root pyproject + 3 inits + wheel packages list → ok lines, exit 0."""
+    """root pyproject missing a wheel package → error, exit 1 (doctor.py:193-200).
+
+    Replaces the body-identical duplicate of test_doctor_all_pass; the wheel
+    branch previously had zero coverage.
+    """
     _tools_present(monkeypatch)
     _git_ok(fake_git)
-    _config_valid(tmp_path)
+    _config_valid(tmp_path, monkeypatch)
+    monkeypatch.setattr(
+        sia.doctor.tomllib,
+        "loads",
+        lambda text: {
+            "tool": {
+                "hatch": {
+                    "build": {"targets": {"wheel": {"packages": ["src/capture_proxy"]}}}
+                }
+            }
+        },
+    )
 
     rc = sia.doctor.main([])
-    assert rc == 0
+    assert rc == 1
 
 
 def test_doctor_invalid_toml_fix_text(
@@ -143,7 +158,7 @@ def test_doctor_invalid_toml_fix_text(
     _git_ok(fake_git)
     cfg = tmp_path / "config.toml"
     cfg.write_text("port = \n", encoding="utf-8")  # invalid TOML
-    sia.doctor._CONFIG_PATH = cfg
+    monkeypatch.setattr(sia.doctor, "_CONFIG_PATH", cfg)
 
     rc = sia.doctor.main([])
     assert rc == 1
@@ -163,7 +178,7 @@ def test_doctor_verify_tool_missing(
 
     monkeypatch.setattr(shutil, "which", which)
     _git_ok(fake_git)
-    _config_valid(tmp_path)
+    _config_valid(tmp_path, monkeypatch)
 
     rc = sia.doctor.main([])
     assert rc == 1
@@ -175,7 +190,7 @@ def test_doctor_read_only(
     """doctor performs no file writes and no mutating git calls."""
     _tools_present(monkeypatch)
     _git_ok(fake_git)
-    _config_valid(tmp_path)
+    _config_valid(tmp_path, monkeypatch)
 
     writes: list[str] = []
     real_open = open

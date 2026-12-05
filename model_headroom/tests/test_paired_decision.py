@@ -59,6 +59,8 @@ def _comparison(
         measured_layer_count=0,
         comparable_layer_count=0,
         warnings=warnings,
+        checkpoint_match=True,
+        decision_grade=coverage is not None,
     )
 
 
@@ -110,7 +112,7 @@ class TestSignOfTheRawDelta:
         assert evidence.observed_delta == pytest.approx(-1.0)
         assert evidence.observed_delta != pytest.approx(1.0)
         assert evidence.verdict == "SUPPORTED"
-        assert "-1.0" in evidence.verdict_reason
+        assert "epsilon band" in evidence.verdict_reason
 
     def test_zero_delta_is_inconclusive_never_supported(self) -> None:
         record = _record({"loss": 1.0}, {"loss": 1.0})
@@ -163,10 +165,12 @@ class TestCoverageGate:
         assert below.verdict_reason == "coverage below threshold"
         assert unknown.verdict_reason != below.verdict_reason
 
-    def test_coverage_does_not_downgrade_a_regression(self) -> None:
+    def test_coverage_does_downgrade_a_regression_symmetrically(self) -> None:
+        # FIX-A3 D-5: REFUTED faces the same coverage gate as SUPPORTED.
         record = _record({"loss": 1.0}, {"loss": 1.3})
         evidence = evaluate_strategy(record, held_out_keys=["loss"], coverage=None)
-        assert evidence.verdict == "REFUTED"
+        assert evidence.verdict == "INCONCLUSIVE"
+        assert evidence.verdict_reason == "coverage unknown"
 
     def test_parameter_overhead_guard_keys_on_parameter_overhead_not_memory_budget(
         self,
@@ -307,7 +311,7 @@ class TestDistinguishability:
             metric_direction="higher_is_better",
         )
         assert evidence.verdict == "SUPPORTED"
-        assert "metric_direction=higher_is_better" in next_experiment_for(evidence)
+        assert "direction higher_is_better" in next_experiment_for(evidence)
 
 
 class TestNoDerivedScoreField:

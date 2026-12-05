@@ -34,6 +34,13 @@ state, or real activations from a forward pass. Measurement cannot be served.
   Report `routed_experts: false` and `hidden_states: false` for llama.cpp,
   vLLM, and ollama — never mark them true on a guess.
 
+  **C-36 — SGLang flag existence unverified:** `--enable-return-routed-experts`
+  and `--enable-return-hidden-states` are documented as SGLang requirements,
+  but their presence in the installed SGLang deployment was not confirmed by
+  `sglang serve --help` introspection. Do not assert they exist; verify with
+  `sglang serve --help` before relying on routed_experts or hidden_states
+  capture. Absent flags mean silent capture failure, not a proxy defect.
+
 - **Measurement signals cannot be served.** Effective rank needs the weight
   MATRIX; module discovery needs `named_modules()`; training feasibility needs
   parameter counts and optimizer-state arithmetic; R-05 dead neurons needs real

@@ -39,15 +39,25 @@ def analyze_grad_weight_ratios(
         signal_status="zero_weight", ratio=None, z_score=None,
         is_high_pressure=None.
 
-    Output contract (no gradient — missing or all-zero):
+    Output contract (no gradient — tensor absent):
         signal_status="no_gradient", ratio=None, z_score=None,
         is_high_pressure=None.
+
+    Output contract (measured all-zero gradient):
+        signal_status="measured_zero", ratio=0.0, z_score participates in
+        the cross-layer statistics, is_high_pressure=False. A measured zero
+        is the strongest dead-layer signal and is never collapsed into
+        "no_gradient" (absent evidence).
+
+    Output contract (nonfinite gradient or weight):
+        signal_status="invalid_evidence", ratio=None. A nonfinite norm is
+        never reported as "computed" with a NaN ratio.
 
     Output contract (error):
         signal_status="error", error_message describes the failure.
 
     Invariants:
-        - All computed ratios >= 0.0
+        - All computed ratios >= 0.0 (finite; NaN is invalid_evidence)
         - z_score is 0.0 when std is zero across layers
         - len(result) == len(pairs)
 
@@ -77,7 +87,18 @@ def analyze_grad_weight_ratios(
 
         grad_norm = torch.norm(pair.gradient.to(device)).item()
 
-        if weight_norm == 0.0:
+        if not math.isfinite(weight_norm) or not math.isfinite(grad_norm):
+            results.append(
+                GradWeightRatio(
+                    ratio=None,
+                    is_high_pressure=None,
+                    z_score=None,
+                    layer_name=pair.layer_name,
+                    signal_status="invalid_evidence",
+                )
+            )
+            ratios.append(None)
+        elif weight_norm == 0.0:
             results.append(
                 GradWeightRatio(
                     ratio=None,
@@ -89,27 +110,17 @@ def analyze_grad_weight_ratios(
             )
             ratios.append(None)
         elif grad_norm == 0.0:
+            ratio = 0.0
+            ratios.append(ratio)
             results.append(
                 GradWeightRatio(
-                    ratio=None,
-                    is_high_pressure=None,
-                    z_score=None,
+                    ratio=ratio,
+                    is_high_pressure=False,
+                    z_score=0.0,
                     layer_name=pair.layer_name,
-                    signal_status="no_gradient",
+                    signal_status="measured_zero",
                 )
             )
-            ratios.append(None)
-        elif not math.isfinite(grad_norm):
-            results.append(
-                GradWeightRatio(
-                    ratio=None,
-                    is_high_pressure=None,
-                    z_score=None,
-                    layer_name=pair.layer_name,
-                    signal_status="invalid_evidence",
-                )
-            )
-            ratios.append(None)
         else:
             ratio = grad_norm / weight_norm
             ratios.append(ratio)
@@ -123,8 +134,9 @@ def analyze_grad_weight_ratios(
                 )
             )
 
-    # Compute mean and std of all computed ratios
-    valid_ratios = [r for r in ratios if r is not None and r > 0.0]
+    # Compute mean and std of all computed ratios. Measured zeros are real
+    # measurements (ratio 0.0) and participate in the statistics.
+    valid_ratios = [r for r in ratios if r is not None and r >= 0.0]
     if not valid_ratios:
         return results
 
