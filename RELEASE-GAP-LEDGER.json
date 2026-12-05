@@ -7,9 +7,9 @@
     {
       "id": "gap-01",
       "title": "Carrier test suite restoration: public lineage carried 48 files under capture-proxy/ (36 of them tests); root tests/ now imports capture_proxy in 7 files; carrier coverage 41.9%",
-      "status": "deferred",
-      "provenance": "/tmp/opencode/verif/public_sorted.txt (48 capture-proxy/ paths, 36 under tests/, re-counted 2026-12-05); /tmp/opencode/verif/cov2.txt (capture_proxy 41.9%, 2026-12-04, per-package aggregation independently re-derived); /tmp/opencode/wsg-scratchpad.md S4/S7; ARCHITECTURAL-DECISIONS.md ADR-8",
-      "suggested_next": "Port or rewrite the 36 public-lineage carrier test files into root tests/ next wave; no fail_under gate exists, so add one at the same time if enforcement is wanted."
+      "status": "closed-with-evidence",
+      "provenance": "/tmp/opencode/verif/public_sorted.txt (48 capture-proxy/ paths, 36 under tests/, re-counted 2026-12-05); /tmp/opencode/verif/cov2.txt (capture_proxy 41.9%, 2026-12-04, per-package aggregation independently re-derived); /tmp/opencode/wsg-scratchpad.md S4/S7; ARCHITECTURAL-DECISIONS.md ADR-8; CLOSURE 2026-12-05: all 35 test files + conftest ported from 6f4b5fa:capture-proxy/tests into root tests/ under original names (no collisions), 719 test functions (760 with parametrization) restored; baseline measured at e4230b4 = 42% capture_proxy / 1473+13, after = 92% / 2232+14; sole adaptation = CaptureProxyApp() -> CaptureProxyApp({}) at 39 sites (b17edb0 config-dict signature, env still wins per app.py:_app_config_value); 0 assertions deleted, 0 quarantined, 1 env-skip native to test_taskclass_adversarial.py:389; config/capture-proxy.toml template re-homed byte-identical to _DEFAULT_CONFIG_TOML; full adjudication at /tmp/opencode/carriertests-scratchpad.md",
+      "suggested_next": "If enforcement is wanted, add a coverage fail_under gate now that the suite stands at 92%; the number to pin is measured, not aspirational."
     },
     {
       "id": "gap-02",

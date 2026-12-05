@@ -83,9 +83,11 @@ select = ["E", "W", "F", "I", "UP", "B", "SIM", "RUF", "S", "C4", "RET", "TC", "
 ignore = ["E501"]
 
 [tool.ruff.lint.per-file-ignores]
-"capture-proxy/tests/*" = ["S101", "S104", "S603"]
 "model_headroom/tests/**/*.py" = ["S101", "S108", "S603"]
-"tests/*" = ["S101", "S603", "S108"]
+# S104 stays excepted in the carrier tests: the literal "0.0.0.0" there is a
+# config VALUE under test, never a socket bind. The exception moved together
+# with the suite from the retired capture-proxy/tests/* path.
+"tests/*" = ["S101", "S104", "S603", "S108"]
 "__init__.py" = ["F401"]
 
 [tool.mypy]
