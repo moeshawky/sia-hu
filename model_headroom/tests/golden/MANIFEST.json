@@ -181,6 +181,54 @@
       "new_sha256": "e3b3afbd0f1146bb6c9639cb7a46ed585dee1631dfd504e1b62e93059367b046",
       "old_sha256": "none",
       "seal": "ec095dae8aefb95b"
+    },
+    {
+      "fixture": "G1",
+      "new_sha256": "b039ca961efa7e6b535815207f9796c135f00451cf7968cddb46191226ea915b",
+      "old_sha256": "none",
+      "seal": "be5f8b8ac42d44c3"
+    },
+    {
+      "fixture": "G2",
+      "new_sha256": "55959890120382a811191cd2381784ea5f75d40647f2caea76523e58fcb724af",
+      "old_sha256": "none",
+      "seal": "be5f8b8ac42d44c3"
+    },
+    {
+      "fixture": "G3",
+      "new_sha256": "2db5f0d5482fc183588b74a708a935d3682322abf8605e8fe3e12be3a1404c14",
+      "old_sha256": "none",
+      "seal": "be5f8b8ac42d44c3"
+    },
+    {
+      "fixture": "G4",
+      "new_sha256": "d43d5d9823118ffa6bc394d5d07c93ba74640e4422a60f363705a789c88b3f4a",
+      "old_sha256": "none",
+      "seal": "be5f8b8ac42d44c3"
+    },
+    {
+      "fixture": "G5",
+      "new_sha256": "a6469872484c444797b7c6a4e68d2d8a600fe0d0d096e24fac15ed415b52b49d",
+      "old_sha256": "none",
+      "seal": "be5f8b8ac42d44c3"
+    },
+    {
+      "fixture": "G6",
+      "new_sha256": "4c150a83cb745d6f94848b5e66c39ee3f9cb321d16b61362f1b335a81f8a19a6",
+      "old_sha256": "none",
+      "seal": "be5f8b8ac42d44c3"
+    },
+    {
+      "fixture": "G7",
+      "new_sha256": "0e5cc71fc21f30863676b457ad4d64153f2f45595d3b91516d857e92bec0b114",
+      "old_sha256": "none",
+      "seal": "be5f8b8ac42d44c3"
+    },
+    {
+      "fixture": "G8",
+      "new_sha256": "e3b3afbd0f1146bb6c9639cb7a46ed585dee1631dfd504e1b62e93059367b046",
+      "old_sha256": "none",
+      "seal": "be5f8b8ac42d44c3"
     }
   ],
   "seals": [
@@ -247,6 +295,70 @@
       "id": "1fd0a3dcce3666d3",
       "reason": "CI cross-device repair \u2014 device pinned to CPU; hypothesis refined by measurement: drift is host kernel-dispatch, not device (RELEASE-GAP-LEDGER gap-12)",
       "sealed_at": "2026-12-05T09:34:05.869281+00:00"
+    },
+    {
+      "environment": {
+        "cpu_model": "AMD EPYC 9V74 80-Core Processor",
+        "machine": "x86_64",
+        "os_id": "ubuntu",
+        "os_version_id": "26.04",
+        "torch_cpu_capability": "AVX512",
+        "torch_version": "2.15.0+cu132"
+      },
+      "fixtures": [
+        {
+          "description": "all-computed MoE path: loss+isoFLOP+weight pairs+channel stats+routing+experts",
+          "file": "seals/be5f8b8ac42d44c3/G1_full_evidence_moe.golden.json",
+          "name": "G1",
+          "sha256": "b039ca961efa7e6b535815207f9796c135f00451cf7968cddb46191226ea915b"
+        },
+        {
+          "description": "weight pairs without gradients: R-04 no_gradient arm",
+          "file": "seals/be5f8b8ac42d44c3/G2_weights_only.golden.json",
+          "name": "G2",
+          "sha256": "55959890120382a811191cd2381784ea5f75d40647f2caea76523e58fcb724af"
+        },
+        {
+          "description": "all measured_zero gradients (F3 case): R-04 status measured_zero",
+          "file": "seals/be5f8b8ac42d44c3/G3_all_measured_zero.golden.json",
+          "name": "G3",
+          "sha256": "2db5f0d5482fc183588b74a708a935d3682322abf8605e8fe3e12be3a1404c14"
+        },
+        {
+          "description": "mixed zero+finite gradients: R-04 computed with zeros participating",
+          "file": "seals/be5f8b8ac42d44c3/G4_mixed_zero.golden.json",
+          "name": "G4",
+          "sha256": "d43d5d9823118ffa6bc394d5d07c93ba74640e4422a60f363705a789c88b3f4a"
+        },
+        {
+          "description": "dense architecture: R-06/R-07 single_expert exclusion arms",
+          "file": "seals/be5f8b8ac42d44c3/G5_dense.golden.json",
+          "name": "G5",
+          "sha256": "a6469872484c444797b7c6a4e68d2d8a600fe0d0d096e24fac15ed415b52b49d"
+        },
+        {
+          "description": "no evidence: all signals skipped, insufficient_evidence",
+          "file": "seals/be5f8b8ac42d44c3/G6_empty.golden.json",
+          "name": "G6",
+          "sha256": "4c150a83cb745d6f94848b5e66c39ee3f9cb321d16b61362f1b335a81f8a19a6"
+        },
+        {
+          "description": "invalid arms: inf gradient + zero weight + missing gradient",
+          "file": "seals/be5f8b8ac42d44c3/G7_invalid_arms.golden.json",
+          "name": "G7",
+          "sha256": "0e5cc71fc21f30863676b457ad4d64153f2f45595d3b91516d857e92bec0b114"
+        },
+        {
+          "description": "synthetic unverified source without gradient provenance: gap paths",
+          "file": "seals/be5f8b8ac42d44c3/G8_synthetic_source.golden.json",
+          "name": "G8",
+          "sha256": "e3b3afbd0f1146bb6c9639cb7a46ed585dee1631dfd504e1b62e93059367b046"
+        }
+      ],
+      "head": "8779b86eb3340e8e6c7d41e06e3be5e0e71920d0",
+      "id": "be5f8b8ac42d44c3",
+      "reason": "seal recorded from CI run 47505736907 (leg 2) fail-closed payload dumps; GitHub ubuntu-latest SKU AMD EPYC 9V74 (Genoa, AVX512); payloads are byte-identical to seal ec095dae8aefb95b (EPYC 7763, AVX2) \u2014 the runner fleet is content-stable across its current AMD SKUs despite differing ISA dispatch; every fixture hash matches, G6 trivially",
+      "sealed_at": "2026-12-05T09:46:33.971229+00:00"
     },
     {
       "environment": {

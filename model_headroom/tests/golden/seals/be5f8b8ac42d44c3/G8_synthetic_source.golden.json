@@ -1,0 +1,139 @@
+{
+  "analysis_mode": "diagnostic",
+  "composite_kind": "prior_mixed_expectation",
+  "coverage_metrics": {
+    "coverage": 0.0,
+    "decision_grade": false,
+    "lower_bound": 0.0,
+    "measured_score": 0.0,
+    "measured_weight": 0.0,
+    "total_applicable_weight": 1.0,
+    "unmeasured_weight": 1.0,
+    "upper_bound": 1.0
+  },
+  "decision_grade": false,
+  "evidence_state": "insufficient_evidence",
+  "headroom_score_measured": 0.0,
+  "measurement_coverage": 0.0,
+  "metadata": {
+    "analysis_mode": "diagnostic",
+    "architecture": "moe",
+    "architecture_details": {
+      "detection_source": "fallback",
+      "family": "unknown",
+      "has_full_attention": false,
+      "has_linear_attention": false,
+      "has_moe": false,
+      "has_mtp": false,
+      "has_vision_tower": false,
+      "subtype": "unknown"
+    },
+    "composite_applicable_weight": 1.0,
+    "composite_kind": "prior_mixed_expectation",
+    "composite_measured_weight": 0.0,
+    "composite_prior": 0.5,
+    "decision_grade_gaps": [
+      "coverage 0% below decision-grade threshold 70%",
+      "unverified or estimated computed signals: effective_rank",
+      "gradient provenance incomplete: model_revision and dataset_hash required for computed gradient-derived signals"
+    ],
+    "device": "cpu",
+    "evidence_state": "insufficient_evidence",
+    "module_family_summary": {
+      "effective_rank": {
+        "other": {
+          "min_percentage_of_full_rank": 0.216816987817,
+          "worst_layer": "layer_0"
+        }
+      }
+    }
+  },
+  "model_name": "golden-lock-test",
+  "model_path": "/tmp/golden-lock-model",
+  "overall_headroom_score": 0.457522548172,
+  "recommendations": [
+    "Low effective rank suggests weight matrices are low-rank. Consider pruning or low-rank adaptation.",
+    "INSUFFICIENT EVIDENCE: no signal was measured, so no headroom value can be asserted for this model. The composite carries a neutral 0.5 prior for every applicable signal (dead_neurons, effective_rank, grad_weight_ratio, growth_factor, load_balance, loss_saturation, specialization) and is NOT a measurement.",
+    "Synthetic, fixture, or estimated inputs contributed to computed signals; replace with measured data for decision-grade report.",
+    "Unverified or incomplete provenance detected; establish gradient and activation provenance (model revision, dataset hash, token count) before scoring."
+  ],
+  "score_lower_bound": 0.0,
+  "score_upper_bound": 1.0,
+  "signals": [
+    {
+      "signal_name": "loss_saturation",
+      "source_type": "unavailable",
+      "status": "skipped",
+      "verification_status": "unavailable"
+    },
+    {
+      "signal_name": "growth_factor",
+      "source_type": "unavailable",
+      "status": "skipped",
+      "verification_status": "unavailable"
+    },
+    {
+      "data": {
+        "confidence": 0.95,
+        "coverage": null,
+        "entropy": 1.243887066841,
+        "error_message": null,
+        "parent_shape": null,
+        "percentage_of_full_rank": 0.216816987817,
+        "rank": 3.469071805066,
+        "sample_count": null,
+        "sampling_mode": "full_matrix",
+        "signal_status": "computed",
+        "singular_values_count": 16,
+        "state": null
+      },
+      "sampling_mode": "full_matrix",
+      "signal_name": "effective_rank",
+      "source_type": "synthetic",
+      "status": "computed",
+      "verification_status": "unverified"
+    },
+    {
+      "data": [
+        {
+          "error_message": null,
+          "is_high_pressure": null,
+          "layer_name": "layer_0",
+          "ratio": 0.020059912287,
+          "signal_status": "insufficient_data",
+          "z_score": null
+        },
+        {
+          "error_message": null,
+          "is_high_pressure": null,
+          "layer_name": "layer_1",
+          "ratio": 0.019832627202,
+          "signal_status": "insufficient_data",
+          "z_score": null
+        }
+      ],
+      "signal_name": "grad_weight_ratio",
+      "source_type": "synthetic",
+      "status": "insufficient_data",
+      "verification_status": "unverified"
+    },
+    {
+      "signal_name": "dead_neurons",
+      "source_type": "unavailable",
+      "status": "skipped",
+      "verification_status": "unavailable"
+    },
+    {
+      "signal_name": "load_balance",
+      "source_type": "unavailable",
+      "status": "skipped",
+      "verification_status": "unavailable"
+    },
+    {
+      "signal_name": "specialization",
+      "source_type": "unavailable",
+      "status": "skipped",
+      "verification_status": "unavailable"
+    }
+  ]
+}
