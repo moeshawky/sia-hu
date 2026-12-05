@@ -165,5 +165,29 @@ future data sources, **not local dependencies**.
   `SUPPORTED` / `REFUTED` verdict must cite the measurement that produced it, and every
   insufficient-evidence case must return `INCONCLUSIVE`
 
+## Release arc — 2026-12-05 (0.7.05 post-audit wave)
+
+- **Refusal-math audit + six fixes** (S1 f32-rounded shipped direction, S3 overloaded
+  `cohen_d` field, S4 error-path double-count, S5 winsorize-before-mask ordering, S6
+  banker's-rounding doc gap, S8 lm_head vocab-space gate) landed on the public line at
+  `bfe245f` with probe-flip tests; ledger gap-14 closed.
+- **Golden-seal convergence** (`e4230b4`): byte identity proved a host-dispatch property,
+  not a device property (7/8 fixtures diverge across vendors, zero intra-vendor divergence
+  in an 8-environment census); the registry moved to vendor-family granularity — 5 exact
+  seals + 3 additive families; unsealed environments fail closed with a decode-and-append
+  payload dump, never a tolerance.
+- **Carrier-test restoration** (`9a37a9c`): 35 test files / 719 functions returned from the
+  nested era to root `tests/` (root suite now 46 files / 814 defs); carrier coverage
+  41.9% → **92%**; ledger gap-01 closed-with-evidence.
+- **0.7.05 bump + hygiene** (`780a7b6`, `03281ad`, `2d495ce`): literal/canonical split held
+  (three literal sites, lock canonical), coverage floor pinned at 90, publish.yml forbid
+  list aligned to the exclude policy plus `.codegraph/`.
+- **Docs rehaul wave** (following this gate commit): six disjoint chunks realigned every
+  public surface against code measured at `2d495ce` — reference layer rebuilt from argparse
+  (35 authority / 31 refusal flags, first refusal table ever), the carrier flagship
+  `CAPTURE_HEADROOM=all` meaning inversion fixed, new `docs/operations/bootstrap.md`
+  re-clone checklist, new `docs/model-headroom/golden-seals.md`, and this gate's
+  repo-state sections rewritten to the two-lineage model in the same breath.
+
 ---
 *Living document — update at each phase transition.*
