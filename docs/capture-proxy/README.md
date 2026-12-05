@@ -2,7 +2,7 @@
 
 Capture proxy for llama.cpp, ollama, node-llama-cpp, vLLM, and SGLang — logs raw JSONL of all requests/responses before forwarding. Exposes an **OpenAI-compatible API** so any agent using OpenAI client libraries can route through it transparently.
 
-**Version:** 0.7.04 (`pyproject.toml:7`) — **Last Verified:** 2026-11-23 UTC
+**Version:** 0.7.05 (`pyproject.toml:7`) — **Last Verified:** 2026-12-05 UTC (route/flag re-walk at `2d495ce`: `grep -nE '@self.app|def _register_routes' src/capture_proxy/app.py`; `sed -n '533,537p' src/capture_proxy/app.py`)
 
 ## Quick start
 
@@ -54,7 +54,7 @@ backend = "llamacpp"   # auto | llamacpp | ollama | node-llama-cpp | vllm | sgla
 
 A missing or invalid config file is ignored (warning to stderr), never fatal. Omitted keys fall back to env var, then default. Override the path with `--config PATH`.
 
-The canonical default lives in [`config/capture-proxy.toml`](config/capture-proxy.toml) and is what `--ensure-config` writes on a box that has no config yet — it binds `127.0.0.1` (loopback-only by policy: one port out, one port in), so a fresh box never listens on every interface by accident.
+The canonical default lives in [`config/capture-proxy.toml`](../../config/capture-proxy.toml) and is what `--ensure-config` writes on a box that has no config yet — it binds `127.0.0.1` (loopback-only by policy: one port out, one port in), so a fresh box never listens on every interface by accident.
 
 ### Provisioning a restarted instance
 
@@ -114,7 +114,7 @@ capture-proxy --stop        # SIGTERM + cleanup
 | `GET` | `/v1/users` | List known user ids (most recent first) | — |
 | `GET` | `/v1/users/{id}/captures` | All captures for one user id | — |
 
-**Source:** `src/capture_proxy/app.py:645-814` — all routes registered in `_register_routes()` (chat/completions/embeddings/rerank/classification/images at 689-719; sessions/users index routes at 780-814). The app also registers gpu-arm native passthrough routes (`/v1/systemone`, `/v1/classify`, `/v1/batch-classify`, `/v1/ner`, `/v1/batch-ner`, `/v1/timeseries`, `/v1/batch-timeseries`) at `app.py:724-778`, which the endpoint table below does not list.
+**Source:** `src/capture_proxy/app.py:701-870` — all 19 routes registered in `_register_routes()` (`:701`): health `:702`, models `:712`, chat `:745`, completions `:753`, embeddings `:761`, rerank `:765`, classification `:769`, images `:773`, sessions/users index `:836-870`. The app also registers gpu-arm native passthrough routes (`/v1/systemone`, `/v1/classify`, `/v1/batch-classify`, `/v1/ner`, `/v1/batch-ner`, `/v1/timeseries`, `/v1/batch-timeseries`) at `app.py:780-834`, which the endpoint table below does not list.
 
 ### Session & user tracking
 
@@ -165,7 +165,7 @@ print(response.json()["results"])
 - Ollama backend → 501
 - Upstream unreachable → 502
 
-**Source:** `src/capture_proxy/app.py:1338-1508` (`_handle_rerank_request`), `src/capture_proxy/models.py:414-436` (`RerankRequest` model)
+**Source:** `src/capture_proxy/app.py:1417` (`_handle_rerank_request`), `src/capture_proxy/models.py:414-436` (`RerankRequest` model)
 
 ### Embeddings
 
@@ -207,7 +207,7 @@ Schema validation failures are written to `{base_path}/errors/`; the
 early-validation 422s (empty/blank fields) exit before a capture exists and are
 not logged as captures.
 
-**Source:** `src/capture_proxy/app.py:1510-1673` (`_handle_classification_request`), `src/capture_proxy/models.py:439-480` (`ClassificationRequest`, `ClassificationResponse`)
+**Source:** `src/capture_proxy/app.py:1615` (`_handle_classification_request`), `src/capture_proxy/models.py:439-480` (`ClassificationRequest`, `ClassificationResponse`)
 
 ### Image generation
 
@@ -236,7 +236,7 @@ generated image. `b64_json` payloads are forwarded as received.
 - Upstream 4xx/5xx → propagated verbatim with its body
 - Upstream unreachable → 502
 
-**Source:** `src/capture_proxy/app.py:1675-1834` (`_handle_image_request`), `src/capture_proxy/models.py:483-529` (`ImageRequest`, `ImageResponse`)
+**Source:** `src/capture_proxy/app.py:1801` (`_handle_image_request`), `src/capture_proxy/models.py:483-529` (`ImageRequest`, `ImageResponse`)
 
 ### Task labels
 
@@ -358,11 +358,11 @@ maps the model. Full gate list: `example-headroom.md` §2.
 
 ### Operational boundary (router vs proxy)
 
-Operational boundary: router lifecycle — demand-load model loads, `models_max` LRU evictions, VRAM pressure, and slots/queue depth — stays with the router log plus `GET /v1/models` status plus `nvidia-smi`; the proxy exposes only the routes registered in `src/capture_proxy/app.py:645-814` (`/health`, `/v1/models`, `/v1/chat/completions`, `/v1/completions`, `/v1/embeddings`, `/v1/rerank`, `/v1/classification`, `/v1/images/generations`, `/v1/sessions*`, `/v1/users*`) plus the gpu-arm native passthrough routes (`/v1/systemone`, `/v1/classify`, `/v1/batch-classify`, `/v1/ner`, `/v1/batch-ner`, `/v1/timeseries`, `/v1/batch-timeseries` at `app.py:724-778`), and provides no alerting and no live-tail endpoint; proxy-visible failures are JSONL rows in `{base}/raw/` vs `{base}/errors/` plus the proxied 502 status; additional router observability or alerting is a follow-up ticket, not this proxy.
+Operational boundary: router lifecycle — demand-load model loads, `models_max` LRU evictions, VRAM pressure, and slots/queue depth — stays with the router log plus `GET /v1/models` status plus `nvidia-smi`; the proxy exposes only the routes registered in `src/capture_proxy/app.py:701-870` (`/health`, `/v1/models`, `/v1/chat/completions`, `/v1/completions`, `/v1/embeddings`, `/v1/rerank`, `/v1/classification`, `/v1/images/generations`, `/v1/sessions*`, `/v1/users*`) plus the gpu-arm native passthrough routes (`/v1/systemone`, `/v1/classify`, `/v1/batch-classify`, `/v1/ner`, `/v1/batch-ner`, `/v1/timeseries`, `/v1/batch-timeseries` at `app.py:780-834`), and provides no alerting and no live-tail endpoint; proxy-visible failures are JSONL rows in `{base}/raw/` vs `{base}/errors/` plus the proxied 502 status; additional router observability or alerting is a follow-up ticket, not this proxy.
 
 ### Aggregates (jq over JSONL, no endpoint)
 
-Aggregates are answered by `jq`/`rg` over JSONL, not by a `/v1/stats` endpoint (no such route exists in `src/capture_proxy/app.py:645-814`); success rows live in `{base}/raw/YYYY-MM-DD/*.jsonl` and failure rows in `{base}/errors/YYYY-MM-DD/*.jsonl` (`src/capture_proxy/logger.py:106-145`); fields are `CaptureRecord.model`, `.latency_ms`, `.created_at`, `.upstream_status`, `.usage_normalized.{prompt_total,completion,context_total}` (`src/capture_proxy/models.py:41-51` for `UsageNormalized`; `CaptureRecord` fields at `models.py:283-320`, `usage_normalized` field at `models.py:305`); verify with `rg -n "_register_routes|/v1/stats" src/capture_proxy/app.py` and `rg -n "class CaptureRecord|latency_ms|usage_normalized|upstream_status" src/capture_proxy/models.py`.
+Aggregates are answered by `jq`/`rg` over JSONL, not by a `/v1/stats` endpoint (no such route exists in `src/capture_proxy/app.py:701-870`); success rows live in `{base}/raw/YYYY-MM-DD/*.jsonl` and failure rows in `{base}/errors/YYYY-MM-DD/*.jsonl` (`src/capture_proxy/logger.py:106-145`); fields are `CaptureRecord.model`, `.latency_ms`, `.created_at`, `.upstream_status`, `.usage_normalized.{prompt_total,completion,context_total}` (`src/capture_proxy/models.py:41-51` for `UsageNormalized`; `CaptureRecord` fields at `models.py:283-320`, `usage_normalized` field at `models.py:305`); verify with `grep -nE "_register_routes|/v1/stats" src/capture_proxy/app.py` and `grep -nE "class CaptureRecord|latency_ms|usage_normalized|upstream_status" src/capture_proxy/models.py`.
 
 ```bash
 BASE=${CAPTURE_BASE_PATH:-/root/captures}
@@ -387,11 +387,14 @@ jq -r '[.created_at[0:16], (.usage_normalized.context_total // 0)] | @tsv' "$BAS
 | `CAPTURE_MODEL_ALIASES` | `off` | Public→upstream model map as JSON, e.g. `{"qwen3.8-27b-fp8":"davidau-qwen3.8-27b-twin-turbo-fable"}` (TOML `model_aliases` table; proxy-restart-only) |
 | `CAPTURE_MODEL_TASKS` | `off` | Public-model-id → task-type map as JSON, e.g. `{"nomic-embed-text":"embedding"}` (TOML `model_tasks` table; keys match the public id exactly; read per request) |
 | `CAPTURE_BASE_PATH` | `/root/captures` | JSONL storage root |
-| `CAPTURE_HEADROOM` | `off` | Headroom sidecar capture: `off` \| `all` \| comma list of signals (default `effective_rank`-only when `all`). Eligible request types: `chat`, `completion`, `classification`, `image` |
+| `CAPTURE_HEADROOM` | `off` | Headroom sidecar capture: `off` \| `all` \| comma list of signals. `all` expands to **all six** CLI names (`effective_rank`, `dead_neurons`, `load_balance`, `specialization`, `loss`, `isoflop` — `app.py:536-537`, `names.py:129-136`); there is no effective_rank-only mode. Eligible request types: `chat`, `completion`, `classification`, `image` |
 | `CAPTURE_HEADROOM_WEIGHTS` | `off` | Which projections to snapshot: `off` \| `gate` \| `all`. For MoE models: `gate`, or `gate`+`up`+`down`. For dense models (BERT/DeBERTa/RoBERTa): `attention`, or `attention`+`intermediate`+`output`, with MoE projections as fallback |
 | `CAPTURE_HEADROOM_MAX_BYTES` | `0` | Float32 byte cap per dump (e.g. `256M`); 0 = unlimited |
 | `CAPTURE_HEADROOM_INTERVAL` | `0` | Sample 1 of every N eligible captures; 0 = every capture |
 | `CAPTURE_HEADROOM_DIR` | `{base_path}/headroom` | Headroom sidecar root |
+| `CAPTURE_ROUTED_EXPERTS` | `off` | Routed-experts routing sidecar: `on` captures the routing blob (`app.py:618-625`) |
+| `CAPTURE_ROUTED_EXPERTS_SHAPE` | *(unset)* | `LxK` tensor shape for decoding; `on` without a valid shape warns and stays off (`app.py:626-632`) |
+| `CAPTURE_ROUTED_EXPERTS_DIR` | `{base_path}/routing` | Routing sidecar root (`app.py:633-635`) |
 | `CAPTURE_BLOB_STORE` | `on` | Write request/message bodies to `{base_path}/blobs/sha256/` so `request_body_sha256` / `messages_sha256` resolve. `off` keeps hashing but stops writing, leaving those handles dangling |
 
 ## Code layout
@@ -411,7 +414,7 @@ src/capture_proxy/
   runtime.py     → captures per-backend process metadata (llama-server/vllm) for run manifests
   stream.py      → SSE parser and streaming log writer
   models.py      → Pydantic schemas (CaptureRecord, RerankRequest, ChatCompletion*, Embedding*, Classification*, Image*)
-tests/           → 42 test files across `capture-proxy/tests/` (35) and `tests/` (7); 719 test functions in `capture-proxy/tests/` (`test_*.py` excl. conftest; `def test_` incl. async, counted via `rg`), all upstream mocked
+tests/           → 46 `test_*.py` files in root `tests/` (814 `def test_`, incl. async; counted at `2d495ce` via `ls tests/test_*.py | wc -l` and `grep -rho 'def test_' tests/ | wc -l`); no `capture-proxy/` test directory in tree (restored at `9a37a9c`); all upstream mocked
 ```
 
 ## Verification
@@ -419,8 +422,8 @@ tests/           → 42 test files across `capture-proxy/tests/` (35) and `tests
 ### Test suite
 
 ```bash
-uv run pytest                          # all tests (counts not re-verified here; run `rg -c "def test_" capture-proxy/tests/` for a current count)
-uv run pytest capture-proxy/tests/test_rerank.py   # rerank-specific tests
+uv run pytest                          # all tests (counts not re-verified here; run `grep -rho 'def test_' tests/ | wc -l` for a current count)
+uv run pytest tests/test_rerank.py     # rerank-specific tests
 ```
 
 ### Lint and types
@@ -434,6 +437,6 @@ uv run ruff format . --check           # formatting clean
 
 - Python 3.13 runtime (`.python-version` at repo root = 3.13), ruff/mypy target 3.12
 - Line length 88, ruff with `E,W,F,I,UP,B,SIM,RUF,S,C4,RET,TC,FA` rules
-- mypy strict mode (requires manual install)
+- mypy strict mode (`mypy>=2.4.1` in the root `dev` extra, `pyproject.toml:25`; no manual install)
 - pytest `asyncio_mode = "auto"` — no manual markers
 - All upstream calls mocked in tests — no real HTTP

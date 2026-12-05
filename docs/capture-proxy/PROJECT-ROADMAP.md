@@ -6,14 +6,14 @@ Capture proxy for llama.cpp/ollama/node-llama-cpp/vLLM — logs raw JSONL of all
 
 ## Current State (as of measurement)
 
-- **Version**: 0.2.0 (pyproject.toml)
-- **Codebase**: ~12,111 lines across 17 source modules (`src/capture_proxy/*.py`) + 32 test files in `capture-proxy/tests/` (plus 8 in root `tests/`)
-- **Tests**: 685 test functions in `capture-proxy/tests/` (counted via `rg`; pass/fail not re-verified here)
-- **Subsystem count**: 17 source modules (see Functional Surface Ledger below)
-- **Uncommitted work**: Model alias feature partially done (app.py, __main__.py, models.py modified; alias.py + 6 test files untracked)
-- **Tests passing**: ✅ Yes (361/361)
-- **Tests existing**: ✅ Yes (18 test files)
-- **Tests meaningful**: Need adversarial audit (not yet done)
+- **Version**: 0.7.05 (`pyproject.toml:7`)
+- **Codebase**: 10,643 lines across 18 source modules (`src/capture_proxy/*.py`) + 46 `test_*.py` files in root `tests/` (measured at `2d495ce` via `wc -l src/capture_proxy/*.py | tail -1`, `ls src/capture_proxy/*.py | wc -l`, `ls tests/test_*.py | wc -l`; no `capture-proxy/` directory in tree — carrier suite restored at `9a37a9c`)
+- **Tests**: 814 `def test_` in root `tests/` (`grep -rho 'def test_' tests/ | wc -l`; pass/fail not re-verified here — `pytest` reserved for the post-merge chain)
+- **Subsystem count**: 18 source modules (`.py` files under `src/capture_proxy/`)
+- **Uncommitted work**: none in source at `2d495ce` (`git status --short` was empty before this docs wave)
+- **Tests passing**: not re-verified in this docs wave (the `361/361` claim predates the `9a37a9c` restoration of 46 test files)
+- **Tests existing**: ✅ 46 test files in root `tests/`
+- **Tests meaningful**: adversarial corpus test `tests/test_taskclass_adversarial.py` restored at `9a37a9c`; sweep not re-executed here
 
 ## Scope
 

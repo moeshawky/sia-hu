@@ -9,7 +9,7 @@ contract-first design that implements it. Status: approved for implementation 20
 |----|-------------|-------------------------|
 | R-01 | Opt-in sidecar, off by default | `CAPTURE_HEADROOM=off`: 0 files under `headroom/`, 0 `torch`/`safetensors` imports, 0 bytes on hot path (sys.modules spy + dir listing test) |
 | R-02 | Emitted files consumable by `model_headroom` | `*weight_pairs.json` passes `loader.py:398` `load_weight_pairs_from_json` contract: every pair has `gradient`, `weight`, `layer_name` keys, 2-D float arrays, `gradient` same shape as `weight` |
-| R-03 | `CaptureRecord` additive bump to schema v6 | `schema_version=6` default (`CaptureRecord` at `src/capture_proxy/models.py:283`); `headroom: HeadroomRef \| None = None` (`models.py:318`); `HeadroomRef.schema_version=6` (`models.py:121`); `CapturedHeadroom.schema_version=7` (`models.py:168`); v5 records (no `headroom` key) still validate; `model_dump()` of v6 line contains `headroom` |
+| R-03 | `CaptureRecord` additive bump to schema v6 | `schema_version=6` default (`CaptureRecord` class at `src/capture_proxy/models.py:188`, `schema_version` field at `:283`); `headroom: HeadroomRef \| None = None` (`models.py:318`); `HeadroomRef.schema_version=6` (`models.py:121`); `CapturedHeadroom.schema_version=7` (`models.py:168`); v5 records (no `headroom` key) still validate; `model_dump()` of v6 line contains `headroom` |
 | R-04 | Size control never OOMs | `CAPTURE_HEADROOM_MAX_BYTES` bounds float32 payload bytes (`rows*cols*4`); 256M cap on 5120×17408 gate → 3855-row truncation (3855×17408×4 = 268,431,360 B ≤ 268,435,456 B); `truncated=true` + `error_body` note; `max_bytes=0` unlimited |
 | R-05 | Sampling | `CAPTURE_HEADROOM_INTERVAL=N` → exactly 1 write per N eligible captures (counter test: 5 requests, N=2 → 2 or 3 writes bounded by floor/ceil 2±1; deterministic) |
 | R-06 | Post-response async, no critical-path await | `_spawn_headroom` wall time < 5 ms (p99 test on this box); `asyncio.create_task` fire-and-forget; streaming tee bytes unchanged (existing INV-3 lossless tests stay green) |
@@ -142,6 +142,14 @@ extracts the existing `{timestamp}-{turn_id}.jsonl` naming so ref and writer agr
 `effective_rank`; other keys parse, record, and stay `null` in the sidecar.
 `--headroom-max-bytes` accepts `256M`-style suffixes (`parse_byte_cap`).
 
+> **Superseded (0.7.05):** `all` now expands to **all six** CLI names
+> (`app.py:536-537`; vocabulary at `names.py:129-136`) — there is no
+> effective_rank-only mode. `load_balance` (activation artifact) and
+> `specialization` (expert-weights artifact) emit when their signal is enabled
+> and the tensors resolve (`headroom.py:1433-1453`; see §6 below). Only
+> `dead_neurons`, `loss_saturation` (CLI `loss`) and `growth_factor` (CLI
+> `isoflop`) stay `null`.
+
 ## 4. DNA contract map (every public item touched)
 
 | File | Item | DNA |
@@ -168,8 +176,8 @@ extracts the existing `{timestamp}-{turn_id}.jsonl` naming so ref and writer agr
 - No `dead_neurons`/`loss_saturation`/`growth_factor` file emission
   (needs vLLM forward hooks or a training pipe — proposal §4.4 marks these future;
   they stay `null` in the sidecar). `load_balance` (activation artifact,
-  `headroom.py:1420-1425`) and `specialization` (expert-weights artifact,
-  `headroom.py:1406-1418`) ARE emitted when their signal is enabled and the
+  `headroom.py:1447-1453`) and `specialization` (expert-weights artifact,
+  `headroom.py:1433-1445`) ARE emitted when their signal is enabled and the
   tensors resolve; `dead_neurons`, `loss_saturation` (CLI `loss`) and
   `growth_factor` (CLI `isoflop`) have no producer and remain `null`.
 - No pending-task drain at shutdown (no drain machinery exists in the codebase;

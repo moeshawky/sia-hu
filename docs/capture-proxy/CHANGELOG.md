@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+> **Historical per-package fork — superseded 2026-12-05 (0.7.05 wave).** This file
+> stops at `[0.2.0] 2026-10-17`; the `[Unreleased]` entries below describe work
+> already shipped in the unified repository. The living record is
+> [`../../CHANGELOG.md`](../../CHANGELOG.md). Entries below are retained as
+> history, not as a current-state report.
+
 ## [Unreleased]
 
 ### Added

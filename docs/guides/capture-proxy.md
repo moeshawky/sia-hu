@@ -15,7 +15,7 @@ Capture proxy for llama.cpp, ollama, node-llama-cpp, vLLM, and SGLang — logs r
 JSONL of all requests/responses before forwarding. Exposes an OpenAI-compatible API
 so any agent using OpenAI client libraries can route through it transparently.
 
-**Version:** 0.7.04 (`pyproject.toml:7`) — the carrier half of sia-hu. Never scores; always emits.
+**Version:** 0.7.05 (`pyproject.toml:7`) — the carrier half of sia-hu. Never scores; always emits.
 
 ---
 
@@ -86,7 +86,7 @@ client = OpenAI(
 The table above lists the OpenAI-compatible routes. The app also registers
 gpu-arm native passthrough routes (`/v1/systemone`, `/v1/classify`,
 `/v1/batch-classify`, `/v1/ner`, `/v1/batch-ner`, `/v1/timeseries`,
-`/v1/batch-timeseries` at `src/capture_proxy/app.py:724-778`) which are not
+`/v1/batch-timeseries` at `src/capture_proxy/app.py:780-834`) which are not
 in this table.
 
 ---
@@ -176,14 +176,15 @@ When `CAPTURE_HEADROOM` is enabled, sampled eligible captures additionally write
 **Excluded:** `embeddings`, `rerank` — neither handler calls `_spawn_headroom`.
 
 The sidecar is written post-response, async, never awaited on the response path
-(R-06: `_spawn_headroom` wall time < 5 ms p99). If `CAPTURE_HEADROOM=off`, no writer
-is constructed — no files, no torch/safetensors import, nothing on the response
-path (R-01 purity).
+(design-doc R-06 in `headroom-capture-design.md` §1: `_spawn_headroom` wall time
+< 5 ms p99). If `CAPTURE_HEADROOM=off`, no writer is constructed — no files, no
+torch/safetensors import, nothing on the response path (design-doc R-01 in
+`headroom-capture-design.md` §1: opt-in purity).
 
 **Signal keys:** `effective_rank` (weight-pair artifact), `load_balance`
 (activation artifact), and `specialization` (expert-weights artifact, when
 `>=2` same-shape experts resolve) are emitted when their signal is enabled
-and the tensors resolve (`headroom.py:_write_sync` branches at `:1390-1425`);
+and the tensors resolve (`headroom.py:_write_sync` branches at `:1417-1453`, def at `:1358`);
 `dead_neurons`, `loss_saturation`, `growth_factor` remain reserved `null`
 until producers land.
 
