@@ -1,8 +1,8 @@
 {
   "schema": "wsg.capability-matrix/1",
   "generated_at": "2026-12-05T03:32:30Z",
-  "head": "dfa0ed00269e74b5d5251decc59d228a5cf4e675",
-  "provenance": "lead-executed: /tmp/opencode/final/capabilities.json captured by the lead in the final chain run at dfa0ed0 (2026-12-05T03:32:30Z); DOCUMENTARIAN re-ran the producer at dfa0ed0 on 2026-12-05 and the output is BYTE-IDENTICAL to the embedded payload (diff exit 0). Payload embedded verbatim - records uninterpreted.",
+  "head": "c50a18c480b915c7176508cf51eeadf71eb35e3e",
+  "provenance": "lead-executed: /tmp/opencode/final/capabilities.json captured by the lead in the final chain run at dfa0ed0 (2026-12-05T03:32:30Z); DOCUMENTARIAN re-ran the producer at dfa0ed0 on 2026-12-05 and the output is BYTE-IDENTICAL to the embedded payload (diff exit 0). Payload embedded verbatim - records uninterpreted. RELEASE-LINE REBIND (W6, 2026-12-05): head rebound to release commit c50a18c; producer (`python -m model_headroom --capabilities-json`, verify env) re-run at the release tree — exit 0, 7 records, schema '1', payload byte-identical to the embedded block (sort_keys JSON comparison) — so the payload stays verbatim across the 0.7.04->0.7.05 wave; regenerate-on-release rule: re-run the producer at every release commit and replace only on a real payload delta.",
   "interpretation": {
     "statuses": {
       "VERIFIED": "an executed proof pointer exists (test and/or artifact) and the record is constructible only with it; scope note: both VERIFIED records here are machine-local to the verify host (model dir + GPU present) and skip cleanly elsewhere",

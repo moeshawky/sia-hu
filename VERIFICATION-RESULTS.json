@@ -1,7 +1,43 @@
 {
   "schema": "wsg.verification-results/1",
-  "head": "dfa0ed00269e74b5d5251decc59d228a5cf4e675",
+  "head": "c50a18c480b915c7176508cf51eeadf71eb35e3e",
   "date": "2026-12-05",
+  "record_status": "The release_0_7_05 block below is the CURRENT state. The top-level chain/environment/skips_13/coverage/golden/baselines/artifact_hash_recheck/provenance_paths blocks are dated 0.7.04-era (dfa0ed0-line) records preserved as history; their 'head' association is dfa0ed00269e74b5d5251decc59d228a5cf4e675.",
+  "release_0_7_05": {
+    "compiled_by": "W6 release-artifacts lane (DOCUMENTARIAN), 2026-12-05; every figure below measured in this lane, verify env /opt/dlami/nvme/sia-hu-verify (python 3.13.18; importlib.metadata resolves 0.7.05 before any test run — Cunha guard)",
+    "chain": {
+      "ruff_check": "exit 0 — All checks passed!",
+      "ruff_format_check": "exit 0 — 288 files already formatted",
+      "mypy_src": "exit 0 — Success: no issues found in 83 source files",
+      "pytest": "exit 0 — 2232 passed, 14 skipped (43.42s / 44.79s under the two coverage probes + final gate run; version-consistency 5 passed inside)",
+      "skips_14": "the 13 pre-existing real-model/GGUF/CUDA-fallback skips of the history block, plus one environment skip native to the restored carrier suite (tests/test_taskclass_adversarial.py) — gap-01 closure provenance",
+      "uv_lock_check": "exit 0 — self-entry 0.7.5 generated, consistent"
+    },
+    "coverage": {
+      "command": "python -m pytest --cov=src/capture_proxy --cov=src/model_headroom --cov=src/sia --cov-report=term -q",
+      "capture_proxy": {"stmts": 3495, "missed": 283, "coverage": "91.90%", "note": "sibling run measured 284 missed (91.87%) — the ±1pp threading-dependent oscillation documented in the floor comment (pyproject.toml:119); both runs recorded, neither cherry-picked"},
+      "model_headroom": {"stmts": 7552, "missed": 1107, "coverage": "85.34%"},
+      "sia": {"stmts": 209, "missed": 25, "coverage": "88.04%"},
+      "total": {"stmts": 11256, "missed": 1415, "coverage": "87.43%"},
+      "fail_under_90": "NOT reached on the honest three-package report total (pytest exit 2 under this probe)",
+      "package_name_scope_caveat": "the equivalent package-name probe (--cov=capture_proxy --cov=model_headroom --cov=sia) resolves 'model_headroom' to the tests-only root model_headroom/ directory (all files omitted by */tests/*), reports capture_proxy+sia only (3704 stmts, 91.66% total), and THEREFORE passes fail_under=90 — a probe-scope artifact, not the three-package truth; CI runs bare uv run pytest -q (no coverage), so the floor gates only explicit --cov runs",
+      "date": "2026-12-05",
+      "supersedes": "the history block's coverage (41.9% carrier, no fail_under) — a 2026-12-04 as-of record; carrier restoration landed at 9a37a9c"
+    },
+    "ci": {
+      "success_3_12_3_13": {"e4230b4": 47522470545, "9a37a9c": 47525308466, "780a7b6": 47526924720, "03281ad": 47527154676, "2d495ce": 47527285457, "6821dde": 47533530409, "ea2a55b": 47533584761},
+      "carve_out": "bfe245f run 47519482705 = failure, golden tier only, fail-closed GOLDEN SEAL MISSING on a re-homed runner SKU; tier-1 payloads byte-identical (zero regressions); convergence at e4230b4 (gap-12) closed the channel"
+    },
+    "artifacts": {
+      "built_at": "c50a18c (uv build exit 0)",
+      "wheel": {"path": "dist/sia_hu-0.7.5-py3-none-any.whl", "bytes": 323076, "sha256": "d24d8139c4f8731e967d700abb171fcfb7aa0679ee2ea542e723355e1e2632ab", "entries": 90, "metadata_version_probe": "Version: 0.7.05 (unzip -p .../METADATA | grep ^Version, run post-build against the fresh dist-info — Cunha guard)"},
+      "sdist": {"path": "dist/sia_hu-0.7.5.tar.gz", "bytes": 304759, "sha256": "92b5059243f4c8ad258e5fd365ae46c845735e209a61be122b63b25040d485d5", "entries": 96, "hash_scope": "local_prebuild — published sdist identity rebound post-publish from the index JSON (sdist non-reproducibility measured at 0.7.4; PUBLICATION-MANIFEST.json)"},
+      "twine_check": "PASSED x2 (uvx twine check)",
+      "priorEra_verified": "history-block artifact_hash_recheck (0.7.0b3 pair) still resolves on disk byte-identical; the 0.7.4 pair matches the 0.7.04 manifest records — labeled history in dist_prior_era_labeling"
+    },
+    "capability_recheck": "python -m model_headroom --capabilities-json re-run at the release tree: exit 0, 7 records, payload byte-identical to CAPABILITY-MATRIX.json's embedded payload (sort_keys comparison) — registry did not move across the wave",
+    "pypi_state_measured": "serving 0.7.4; releases with files: 0.4.0/0.5.0/0.6.0 (yanked), 0.7.0b1, 0.7.0b2, 0.7.4; 0.7.5 absent = free (2026-12-05, pypi.org/pypi/sia-hu/json)"
+  },
   "chain": {
     "note": "Lead-executed final chain at dfa0ed0; exits and key lines preserved from /tmp/opencode/final/chain_summary.txt (2026-12-05T03:32:30Z). Full logs: /tmp/opencode/final/{ruff,fmt,mypy,pytest}.txt.",
     "commands": [

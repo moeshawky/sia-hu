@@ -1,5 +1,7 @@
 # RELEASE READINESS — sia-hu 0.7.0b3 (release candidate)
 
+> **SUPERSEDED (2026-12-05, W6 release-artifacts lane):** 0.7.04 published (index `0.7.4`); 0.7.05 prepared at release commit `c50a18c480b915c7176508cf51eeadf71eb35e3e` on public `main`. Everything below is the dated `dfa0ed0`-era record, kept as history; gate evidence re-verified in the release wave — current chain/coverage/CI figures in `VERIFICATION-RESULTS.json` (`release_0_7_05` block), procedure in `PUBLISH-RUNBOOK.md`.
+
 **HEAD:** `dfa0ed00269e74b5d5251decc59d228a5cf4e675` (private `master`, clean tree)
 **Date:** 2026-12-05. **Compiled by:** DOCUMENTARIAN subagent; every row cites the evidence file or command that proves it. No claim in this document is asserted without a path behind it.
 
@@ -28,10 +30,13 @@ Readiness range: `304e5a8..dfa0ed0` — **13 commits** (`git log --oneline 304e5
 ## KNOWN LIMITATIONS (measured, not aspirational)
 
 1. **Carrier coverage 41.9%** (`/tmp/opencode/verif/cov2.txt`, 2026-12-04, re-aggregated by this compilation). The legacy public carrier suite (48 files under `capture-proxy/`, 36 of them tests) was retired with the nested layout; restoration is **deferred by scope law** — the root `tests/` currently carries 7 carrier-importing files. Recorded as `gap-01` in `RELEASE-GAP-LEDGER.json`. No `fail_under` gate is configured anywhere (`pyproject.toml` has no `[tool.coverage.report]`), so nothing fails on this — the number is disclosed, not enforced.
+   **REFRESH (2026-12-05, W6 release wave — supersedes this item's narrative):** gap-01 is **closed-with-evidence** at `9a37a9c` — the deferral above ended when the carrier suite was restored (35 files, 719 functions, 0 assertions deleted). Measured in the release wave: carrier **91.90%** (283 missed / 3,495 stmts; oscillates ±0.03pp on one threading-dependent branch — two runs measured 283/284). A `fail_under = 90` now exists (`03281ad`); it applies to the coverage report total, which contains different packages depending on source naming — path-scoped three-package total **87.43%** (capture_proxy 91.90%, model_headroom 85.34%, sia 88.04%), package-name-scope total 91.66% (model_headroom shadowed by the tests-only root directory); CI runs no coverage, so the floor gates only explicit `--cov` runs. Both scopes: `VERIFICATION-RESULTS.json` / `PUBLICATION-MANIFEST.json`.
 2. **The two VERIFIED capabilities are machine-local.** `instrumented_forward` requires the Qwen2.5-VL-3B-Instruct directory and a CUDA device *on this host* (capability record limitation string; round-2 CP-4: "VERIFIED (scoped) — machine-local"). Off this machine the proof test skips cleanly; the registry stays honest.
 3. **Cross-device numerics are ~1e-4, not bit-identical.** The identical CLI command on CPU vs CUDA produced R-03 rank 30.4611 vs 30.4612 (acceptance degraded-G / surprise 6). Goldens and profile-identity claims hold **within** a device; cross-device consumers must compare with tolerance.
 4. **Workflow edits are pending an operator call** (not fixed here): `ci.yml:37-43` uses bare `uv run` (re-locks as a side effect; the repo's own rule is `--locked`); `publish.yml:41`'s forbidden tuple is stale vs the measured public exclusion set; the wheel step prints without asserting. See `RELEASE-GAP-LEDGER.json` gap-08 and the manifest's `needed_edits_followup_only`.
+   **PARTIAL CLOSE (W6 release wave):** the forbid-list item is DONE at `2d495ce` (audit aligned to the 13-path policy). Gap-08 stays `operator-decision` for the remainder: `ci.yml` `--locked` everywhere, and a wheel-side assert mirroring the sdist scan.
 5. **`dist/` artifacts are `b19ced1`-era builds.** `dfa0ed0` changed three `src/` files, so the locally-built wheel/sdist (hashes re-verified by this compilation, matching the manifest) do not carry the G14-close source. The release must **rebuild at the tag candidate** — `publish.yml` rebuilds from checkout; the manifest's `integrator_note` and `PUBLISH-RUNBOOK.md` say where.
+   **REFRESH (W6 release wave):** done as mandated — rebuilt at release commit `c50a18c` (0.7.5 pair, hashes + entry counts in `PUBLICATION-MANIFEST.json`); prior-era pairs remain in `dist/` labeled as history, and the 0.7.04 pair there verifies byte-matching the manifest's `history_0_7_04` records.
 
 ## Verdict
 

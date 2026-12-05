@@ -1,7 +1,8 @@
 {
   "schema": "wsg.release-gap-ledger/1",
-  "compiled_at": "2026-12-05",
-  "head": "dfa0ed00269e74b5d5251decc59d228a5cf4e675",
+  "compiled_at": "2026-12-05 (W6 release-artifact rebind at release commit c50a18c480b915c7176508cf51eeadf71eb35e3e; original compilation dfa0ed0)",
+  "head": "c50a18c480b915c7176508cf51eeadf71eb35e3e",
+  "rebind_note": "Head rebound by the W6 release-artifacts lane. Every gap-state claim below was re-verified against this head's tree (code identical to ea2a55b; release-line commits after it change only release-surface md/json). This ledger file itself rides the artifact-rebind commit on top of head (tip of origin/main at publish); that commit changes no gap state.",
   "status_vocabulary": ["deferred", "accepted-limitation", "operator-decision", "closed-with-evidence"],
   "gaps": [
     {
@@ -77,9 +78,9 @@
     {
       "id": "gap-11",
       "title": "Carrier doc freshness: docs/capture-proxy/README.md line 5 carries version 0.7.0b3 but 'Last Verified: 2026-11-23 UTC' — 12 days stale at release; its route/flag inventory has not been re-walked against HEAD",
-      "status": "deferred",
-      "provenance": "docs/capture-proxy/README.md:5 (read at dfa0ed0)",
-      "suggested_next": "Re-verify the carrier README against src/capture_proxy at the next carrier wave and bump the Last Verified line with the command that proved it."
+      "status": "closed-with-evidence",
+      "provenance": "docs/capture-proxy/README.md:5 (read at dfa0ed0); CLOSURE 2026-12-05 (docs wave 212b46b, verified at W6 rebind head): line 5 now reads 'Version: 0.7.05 (pyproject.toml:7) — Last Verified: 2026-12-05 UTC' and names the route/flag re-walk commands executed at 2d495ce ('grep -nE @self.app|def _register_routes src/capture_proxy/app.py'; 'sed -n 533,537p src/capture_proxy/app.py') — re-read at this head by the W6 lane; the carrier docs were rebuilt against measured code behavior in the seven-commit docs wave",
+      "suggested_next": "Keep bumping Last Verified with the proving command on every carrier wave — the closure format this gap now uses (claim + command + commit) is the bar"
     },
     {
       "id": "gap-12",
