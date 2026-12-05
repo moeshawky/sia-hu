@@ -20,7 +20,7 @@ from importlib.metadata import version as _dist_version
 from typing import NamedTuple
 
 DISTRIBUTION_NAME = "sia-hu"
-FALLBACK_VERSION = "0.7.04"
+FALLBACK_VERSION = "0.7.05"
 
 
 class SoftwareVersion(NamedTuple):
