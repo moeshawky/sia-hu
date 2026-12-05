@@ -27,6 +27,8 @@ is an echo.
 |------|-------------|--------|-------------------|
 | Sidecar | `{headroom_dir}/YYYY-MM-DD/{capture_id}.headroom.json` | JSON (authoritative artifact, written last) | `model_headroom` loader contract |
 | Weight pairs | `{headroom_dir}/YYYY-MM-DD/{capture_id}-weight_pairs.json` | Compact JSON | `loader.py` `load_weight_pairs_from_json` |
+| Activations | `{headroom_dir}/YYYY-MM-DD/{capture_id}.activations.json` | Compact JSON (emitted when `load_balance` capture is enabled; suffix at `headroom.py:101`) | `loader.py` `load_activations_from_json` |
+| Expert weights | `{headroom_dir}/YYYY-MM-DD/{capture_id}-expert_weights.json` | Compact JSON (suffix at `headroom.py:110`) | `loader.py` `load_expert_weights_from_json` |
 
 **Sidecar contents (`HeadroomRef`, written into `CaptureRecord.headroom`):**
 
@@ -79,14 +81,14 @@ is an echo.
 | Frozen dataclass invariants | `models/types.py` (25 frozen dataclasses (27 including acquire/provenance.py)) | Never mutating; constructing new instances only |
 | NFR-01 (accelerator-preferred weights, CPU fallback) | Architecture decision | When an accelerator exists, use it; CPU when none exists or `--device cpu`; requesting an unavailable accelerator is an error, never a silent downgrade |
 
-**Reserved keys (5 of 6 sidecar signal keys remain null except effective_rank):**
+**Sidecar signal keys (3 of 6 emitted; reserved-null: `dead_neurons`, `loss_saturation`, `growth_factor`):**
 
 | Signal | Sidecar key | MVP status |
 |--------|-------------|------------|
 | effective_rank | `effective_rank` | Implemented (weight tensors from checkpoint) |
-| load_balance | `load_balance` | Reserved null — needs inference-time routing histogram |
+| load_balance | `load_balance` | Emitted — metadata-only artifact; expert-activation counts pending (`headroom.py:1447-1453`) |
 | dead_neurons | `dead_neurons` | Reserved null — needs forward hooks |
-| specialization | `specialization` | Reserved null — weak offline from weight vectors |
+| specialization | `specialization` | Emitted — from expert weights when the layer has ≥2 experts (`headroom.py:1433-1445`) |
 | loss_saturation | `loss_saturation` | Reserved null — training telemetry only |
 | growth_factor | `growth_factor` | Reserved null — training telemetry only |
 

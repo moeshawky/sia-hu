@@ -402,6 +402,17 @@ All test cases use **T1 evidence** (script output / assertions). No T2, T3, or T
 
 ---
 
+## 9. Golden profile-lock registry (addendum, measured 2026-12-05)
+
+The golden suite (`model_headroom/tests/golden/`) locks legacy-profile output byte-for-byte
+per environment. `MANIFEST.json` carries 5 environment seals plus an additive vendor-family
+registry (3 families), keyed by host fingerprint (`generate_golden.py`, CPU determinism pinned
+at `8c77673`). Lookup order: exact-SKU seal → family match → FAIL CLOSED with a gzip+base64
+payload dump (`test_profile_legacy_golden.py`) — a red run carrying a dump is the system
+working; the convergence procedure is decode-and-append (seal or family), never added
+tolerance. Every hash transition is recorded in `MANIFEST.json` regeneration events.
+Full mechanics and the vendor-family convergence narrative: `docs/model-headroom/golden-seals.md`.
+
 ## Summary
 
 | Metric | Value |

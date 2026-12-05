@@ -10,7 +10,7 @@ proposed here.
 
 ## Frozen dataclasses
 
-model_headroom defines **25 frozen dataclasses in `models/types.py` (27 including the 2 in `acquire/provenance.py`)** — measured 2026-11-23: `@dataclass` count = `frozen=True` count = 25 in `types.py` (`types.py:64-413`), plus `EvidenceProvenance` and `EvidenceBundle` in `acquire/provenance.py:44-83`. All immutable (`frozen=True`). They are the authority's type contracts — every input/output/error type flows through them.
+model_headroom defines **25 frozen dataclasses in `models/types.py` (27 including the 2 in `acquire/provenance.py`)** — measured 2026-11-23: `@dataclass` count = `frozen=True` count = 25 in `types.py` (members span `models/types.py:70-420` of the 439-line file; re-measured 2026-12-05), plus `EvidenceProvenance` and `EvidenceBundle` in `acquire/provenance.py:44-83`. All immutable (`frozen=True`). They are the authority's type contracts — every input/output/error type flows through them.
 
 **Invariant:** Never mutate a frozen dataclass. Create new instances, never modify existing ones. Error handling uses string messages (`error_message: str | None` on each result dataclass); there is no `SignalError` type anywhere in `src/` — measured 2026-11-23 (`grep -rn "SignalError" src/` returns no matches).
 

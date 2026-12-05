@@ -5,7 +5,7 @@ understand signals, read output formats. Cross-references
 `architecture/authority-carrier.md` (authority role), `concepts/headroom-signals.md`
 (R-01 through R-09 reference), `concepts/provenance.md` (measured vs synthetic),
 `concepts/frozen-contracts.md` (frozen dataclasses, NFR-01), and
-`reference/cli-flags.md` (all 31 flags). No Python code changes are proposed here.
+`reference/cli-flags.md` (all 35 flags). No Python code changes are proposed here.
 
 ---
 
@@ -15,7 +15,7 @@ Model Headroom Analyzer — 7 core signals + 2 opt-in gradient diagnostics for
 training headroom on MoE and dense models. Python package, strict types, 25 frozen
 dataclasses in `models/types.py` (27 including `acquire/provenance.py`).
 
-**Version:** 0.7.04 (`pyproject.toml:7` — single project version, no separate `__version__`) — the authority half of sia-hu. Scores; never proxies.
+**Version:** 0.7.05 (`pyproject.toml:7` — single project version, no separate `__version__`) — the authority half of sia-hu. Scores; never proxies.
 
 ---
 
@@ -93,7 +93,7 @@ model-headroom --model-name NAME --model-path PATH \
 **Exit codes:** 0 success, 1 error (bad input, unreadable file, analysis failure),
 2 decision-grade not met.
 
-All 31 flags are declared in `src/model_headroom/cli.py:parse_args` (measured 2026-11-23).
+All 35 flags are declared in `src/model_headroom/cli.py:parse_args` (`grep -c add_argument` = 35, measured 2026-12-05 at `2d495ce`).
 
 ---
 
@@ -111,8 +111,12 @@ All 31 flags are declared in `src/model_headroom/cli.py:parse_args` (measured 20
 | R-08 | Gradient Coherence | Diagnostic | Cross-batch gradient cosine |
 | R-09 | Gradient Effective Rank | Diagnostic | SVD rank of gradients |
 
-On dense models, R-06 and R-07 are `not_applicable` and excluded from the composite.
-Skipped signals score 0.5 (neutral). R-08/R-09 never affect the score.
+On dense models, R-06 and R-07 are emitted as `single_expert` (`signals/load_balance.py:84`,
+`signals/specialization.py:60`) and excluded from the composite — both `single_expert` and
+`not_applicable` are excluded (`analysis/scoring.py:56`); only the emitted label differs.
+`skipped` and the other no-evidence statuses score 0.5 (neutral, `analysis/scoring.py:53`);
+excluded statuses leave numerator and denominator entirely — they are not neutralized.
+R-08/R-09 never affect the score.
 
 ---
 
@@ -120,7 +124,7 @@ Skipped signals score 0.5 (neutral). R-08/R-09 never affect the score.
 
 | Format | Description |
 |--------|-------------|
-| `human` (default) | Terminal report, 78-col width, ≤200 lines |
+| `human` (default) | 80-column terminal report; recommendations wrap at 78 cols; truncated to 200 lines (`reporting/human_report.py:238`) |
 | `json` | Full `HeadroomReport` with per-signal `source_type`/`verification_status`/`sampling_mode`, `analysis_mode`, `decision_grade`, coverage fields (`measurement_coverage`, `headroom_score_measured`, `score_lower_bound`, `score_upper_bound`) |
 
 Use `--output-file` to write to a file instead of stdout.
@@ -183,5 +187,5 @@ Subtype detection identifies `hybrid_linear_attention`, `has_vision_tower`, and
 - `concepts/provenance.md` — source_type / verification_status
 - `concepts/frozen-contracts.md` — frozen dataclasses, NFR-01
 - `guides/quickstart.md` — install and bootstrap
-- `reference/cli-flags.md` — all 31 model-headroom flags
+- `reference/cli-flags.md` — all 35 model-headroom flags
 - `reference/env-vars.md` — model_headroom env vars

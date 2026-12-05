@@ -13,7 +13,7 @@ pip install -e ".[headroom]"   # torch / numpy / safetensors
 pip install -e ".[dev,headroom,gguf]"   # everything
 ```
 
-Requires Python ≥3.12, `torch>=2.15`, `numpy>=2.5.4`. Package version 0.7.04 (`pyproject.toml:7`; there is no separate `__version__` in `src/model_headroom/__init__.py` — the single project version is authoritative).
+Requires Python ≥3.12, `torch>=2.15`, `numpy>=2.5.4`. Package version 0.7.05 (`pyproject.toml:7`; there is no separate `__version__` in `src/model_headroom/__init__.py` — the single project version is authoritative).
 `pip install -e .` alone installs the carrier-free base package; the heavy
 scoring deps live in the `headroom` extra, which is what keeps a carrier-only
 install from pulling torch. Entry points: `model-headroom`, `model-headroom-refusal`.
@@ -76,7 +76,7 @@ model-headroom --model-name NAME --model-path PATH \
 
 Exit codes: `0` success, `1` error (bad input, unreadable file, analysis failure), `2` decision-grade not met.
 
-All 33 flags are declared in `src/model_headroom/cli.py:parse_args` (`add_argument` count = 33, measured at commit `aa91aad`, 2026-12-05) — the list above is grouped, not exhaustive.
+All 35 flags are declared in `src/model_headroom/cli.py:parse_args` (`grep -c add_argument src/model_headroom/cli.py` = 35, measured at commit `2d495ce`, 2026-12-05; the `aa91aad` count of 33 predates `--profile` and `--intervention-record`) — the list above is grouped, not exhaustive.
 
 ## Signals
 
@@ -98,7 +98,7 @@ On dense models, R-06 and R-07 are marked `single_expert` (`signals/load_balance
 
 | Surface | Vocabulary | Source |
 |---------|-----------|--------|
-| `SignalResult.status` | 12-value literal: `computed`, `skipped`, `not_applicable`, `single_expert`, `expert_count_unknown`, `error`, `insufficient_data`, `degenerate`, `poor_fit`, `zero_weight`, `no_gradient`, `invalid_evidence` | `models/types.py:341-354`; the 13th arm `measured_zero` lands in this release (WS-C) |
+| `SignalResult.status` | 13-value literal: `computed`, `skipped`, `not_applicable`, `single_expert`, `expert_count_unknown`, `error`, `insufficient_data`, `degenerate`, `poor_fit`, `zero_weight`, `no_gradient`, `invalid_evidence`, `measured_zero` | `models/types.py:341-354` (13th arm `measured_zero` shipped; `types.py:353`) |
 | Gradient-family `signal_status` (R-04/R-08/R-09) | Five-state taxonomy since `8e46dee`: absent evidence → `no_gradient`; **measured** all-zero → `measured_zero` (evidence of no training pressure — never a maximum, never filed as absent); nonfinite → `invalid_evidence`; valid → `computed`; carrier `gradient_status` outside the vocabulary loads as `None`, never laundered | `models/types.py:240`, `:311`, `:327` |
 | Report evidence state (4 values) | `no_applicable_signals`, `insufficient_evidence`, `partial_coverage`, `full_coverage` — headline and evidence cannot be read apart | `analysis/scoring.py:70-73` |
 | Decision grade | measured coverage ≥ 0.70; `--analysis-mode decision_grade` enforces, exit 2 otherwise | `analysis/scoring.py:38` |
@@ -123,7 +123,7 @@ Architecture subtype detection identifies `hybrid_linear_attention` (mixed full/
 
 Supported: dense and hybrid-attention GGUF; legacy Prism ternary Q2_0 via the ternary dequant adapters (`_dequantize_gguf_tensor` dispatches to `dequantize_ternary` at `models/gguf_loader.py:712-720`, calls at `:763` and `:882`); config from KV metadata (`load_gguf_config`, `models/gguf_loader.py:488`); family from `expert_count` (`models/loader.py:154`, `has_moe = config.expert_count >= 2`); subtype/attention/vision/MTP flags derived from the tensor-name table with `detection_source="gguf_tensor_names"` (`detect_architecture_details`, `models/loader.py:138-184`).
 
-Not supported: MoE expert extraction end-to-end — there is no architecture→tensor-name resolution; `extract_expert_weight_from_gguf` (`models/gguf_loader.py:608`) is a single-tensor reader keyed by literal tensor name. Headroom sidecar capture from a `.gguf` — safetensors-only, one warning, skipped by design (`src/capture_proxy/app.py:2384`, `:2421-2426`). GGUF weight samples default to provenance `fixture`, which yields 0% measured coverage by construction (`src/model_headroom/cli.py:846-852`); `--weight-pairs-source-type measured` opts in (`cli.py:838-845`). Sampling: `--rank-sample-count` sets the tile rows (default `None`, `cli.py:122-128`); samples come from layers `0`, `block_count//2`, `block_count-1` across `ffn_gate`/`ffn_up`/`ffn_down` (`cli.py:281-286`); the printed rank percentage is tile-relative and the parent ceiling + coverage are printed beside it.
+Not supported: MoE expert extraction end-to-end — there is no architecture→tensor-name resolution; `extract_expert_weight_from_gguf` (`models/gguf_loader.py:608`) is a single-tensor reader keyed by literal tensor name. Headroom sidecar capture from a `.gguf` — safetensors-only, one warning, skipped by design (`src/capture_proxy/app.py:118`, `:2568-2573` — `_gguf_warned_paths`). GGUF weight samples default to provenance `fixture`, which yields 0% measured coverage by construction (`src/model_headroom/cli.py:147`, `:168`, `:180`; applied at `:914`); `--weight-pairs-source-type measured` opts in (`cli.py:176-183`). Sampling: `--rank-sample-count` sets the tile rows (default `None`, `cli.py:122-128`); samples come from layers `0`, `block_count//2`, `block_count-1` across `ffn_gate`/`ffn_up`/`ffn_down` (`cli.py:333`); the printed rank percentage is tile-relative and the parent ceiling + coverage are printed beside it.
 
 ## Scoring
 
@@ -195,19 +195,19 @@ Package source lives at the root as `src/model_headroom/`, under the single
 `sia-hu` project (one `pyproject.toml`, one `uv.lock`, one ruff/mypy/pytest
 config, all verified from the repo root).
 
-Measured from commit `aa91aad` (2026-12-05; `git ls-tree` / `git show … | wc -l` / `git grep -c` — reproducible against the commit, not the moving tree; the pre-unification counts this table once carried are history, see the roadmap § 3.4 SUPERSEDED table):
+Measured from commit `2d495ce` (2026-12-05; `find src/model_headroom -name '*.py' | wc -l`, `cat … | wc -l`, `grep -c 'frozen=True'` — reproducible against the commit, not the moving tree; the pre-unification counts this table once carried are history, see the roadmap § 3.4 SUPERSEDED table):
 
 | Metric | Value |
 |--------|-------|
-| Source files | 60 `.py` files under `src/model_headroom/` (18,085 lines) |
-| Test files | 80 `test_*.py` files under `model_headroom/tests/` (19,020 lines) |
-| Frozen dataclasses | 25 in `models/types.py` (`@dataclass` count = `frozen=True` count = 25) + 2 in `acquire/provenance.py`; 66 frozen records across the whole package |
+| Source files | 61 `.py` files under `src/model_headroom/` (19,071 lines) |
+| Test files | 84 `test_*.py` files under `model_headroom/tests/` (20,356 lines) |
+| Frozen dataclasses | 25 in `models/types.py` (`@dataclass` count = `frozen=True` count = 25) + 2 in `acquire/provenance.py`; 70 frozen records across the whole package |
 | Signal modules | 9 signals + `__init__` (7 core + `gradient_coherence` + `gradient_effective_rank`) |
 | Reporting modules | 2 (`human_report.py`, `json_report.py`) |
-| Analysis modules | `orchestrator.py` (774 lines), `scoring.py` (505 lines) |
-| Model types | `types.py` (438 lines), `loader.py` (1,098 lines) |
-| CLI entry | `cli.py` — `model-headroom` command (1,020 lines, 33 flags) |
-| Test functions | 1,224 `def test_*` under `model_headroom/tests/` |
+| Analysis modules | `orchestrator.py` (830 lines), `scoring.py` (505 lines) |
+| Model types | `models/types.py` (439 lines), `models/loader.py` (1,098 lines) |
+| CLI entry | `cli.py` — `model-headroom` command (1,091 lines, 35 flags) |
+| Test functions | 1,273 `def test_*` under `model_headroom/tests/` |
 | `py.typed` marker | Present (`src/model_headroom/py.typed`) |
 
 ## Key Conventions
@@ -229,12 +229,12 @@ ruff check . && ruff format --check . && mypy src/ && pytest
 # Test suite
 pytest --tb=short -ra -v
 
-# Coverage (both src/ packages)
-pytest --cov="capture_proxy" --cov="model_headroom" --cov-report=term-missing -v
+# Coverage (all three src/ packages; floor enforced: fail_under = 90, pyproject.toml:120)
+pytest --cov="capture_proxy" --cov="model_headroom" --cov="sia" --cov-report=term-missing -v
 ```
 
 `mypy src/` is the authoritative typecheck — the authority's own config lives in
 the root `pyproject.toml`, and `mypy .` sweeps `tests/` out of scope and yields
 pre-existing errors. `mypy src/` takes 1m20s–3m03s; a timeout means *unmeasured*,
-not green. `pytest` runs both packages' suites (root `addopts`: `-v --tb=short`,
-`testpaths` = `capture-proxy/tests` + `model_headroom/tests`).
+not green. `pytest` runs the full suite — authority, carrier, and `sia` (root `addopts`: `-v --tb=short`,
+`testpaths` = `model_headroom/tests` + `tests`).

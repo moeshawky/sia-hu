@@ -91,7 +91,7 @@ presented as gradient data). The sampler covers both a `.gguf` file
 column dimension, cap the row count, and report the FULL parent shape so
 coverage is computed against the parent matrix rather than the sample.
 
-**Sidecar key:** `effective_rank` — the only signal key emitted by the MVP sidecar.
+**Sidecar key:** `effective_rank` — emitted by the sidecar alongside `load_balance` (metadata-only artifact) and `specialization`; `dead_neurons`, `loss_saturation`, and `growth_factor` remain reserved-null (`src/capture_proxy/headroom.py:1417-1453`).
 Weight tensors come from the checkpoint via safetensors.
 
 **Byte cap interaction:** `CAPTURE_HEADROOM_MAX_BYTES` truncates rows of wide
@@ -180,7 +180,7 @@ worst-case as representative (same as dead_neurons).
 **Data source:** `--expert-weights-file experts.json` (expert weight vectors). Weak
 offline — activation-weighted specialization needs inference.
 
-**Sidecar key:** `specialization` (reserved null).
+**Sidecar key:** `specialization` — emitted since 0.7.04 from the capture's expert weights when the layer has ≥2 experts (`src/capture_proxy/headroom.py:1433-1445`); the activation-weighted variant remains offline.
 
 ---
 
