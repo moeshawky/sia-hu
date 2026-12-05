@@ -68,8 +68,8 @@ headroom (tight). int8 = 13.6 GB — fits. int4 = 6.8 GB — fits.
 | `transformers` broken on import | `huggingface-hub>=1.5,<2.0` required, `2.0.0` present. Deliberately preserved — do not fix, downgrade, or uninstall. Blocks any real-model step using transformers. |
 | `gguf` extra not installed | `import gguf` → `ModuleNotFoundError`. GGUF code paths dead until `pip install -e ".[gguf]"` runs. |
 | No real checkpoints on this box | Every number is synthetic. The 16 authority integration tests skip (no model files). |
-| `mypy` not on PATH | Authority chain requires mypy; carrier keeps its own mypy in `.venv`. Toolchains stay separate. |
-| No CI, no pre-commit | `.pre-commit-config.yaml` missing. Pre-commit listed as dev dep but not configured. |
+| `mypy` not on ambient PATH | One root toolchain, not split per package: mypy is pinned `>=2.4.1` (`pyproject.toml:25`) and installed at `/opt/dlami/nvme/sia-hu-verify/bin/mypy`; no `.venv/` exists in this worktree. Chain runs `mypy src/` (`.github/workflows/ci.yml:41`). |
+| No `.pre-commit-config.yaml` | CI exists at `.github/workflows/ci.yml` and `.github/workflows/publish.yml`. Pre-commit is declared in the dev extra (`pyproject.toml:27`) but has no config file in this tree. |
 
 ---
 
@@ -77,5 +77,6 @@ headroom (tight). int8 = 13.6 GB — fits. int4 = 6.8 GB — fits.
 
 - `concepts/frozen-contracts.md` — NFR-01 accelerator-preferred weights, CPU fallback
 - `operations/verify-chain.md` — verify chain (mypy src/, not mypy .)
+- `operations/bootstrap.md` — re-clone checklist (verify env, hooks, private agents)
 - `guides/model-headroom.md` — `--device`, `--architecture` flags
 - `reference/env-vars.md` — env vars for device/backend selection

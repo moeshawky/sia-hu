@@ -1,131 +1,170 @@
 # Verify chain — ruff → format → mypy → pytest
 
-**Purpose:** Document the single verify chain run from the repo root, what each step
-checks, the order that is load-bearing, and the per-package variations. Cross-references
-`operations/dev-commands.md` (uv/bootstrap commands), `guides/quickstart.md` (install),
-and `reference/file-layout.md` (repo layout). No Python code changes are proposed
-here.
+**Scope:** One root toolchain: one `pyproject.toml`, one `uv.lock`, three wheel packages
+(`src/capture_proxy`, `src/model_headroom`, `src/sia` — `pyproject.toml:63-64`). The retired
+per-package chains do not exist in this tree. Cross-references `operations/dev-commands.md`
+(uv/verify-env commands), `operations/bootstrap.md` (re-clone checklist), `guides/quickstart.md`
+(install), and `reference/file-layout.md` (layout).
+
+**Last verified:** 2026-12-05 at `2d495ce` (version 0.7.05, `pyproject.toml:7`). Every command
+and file:line below was read from source; no pytest/mypy/build was executed in the docs wave
+(CPU reserved to other lanes). `unverified:` a fresh green chain — re-run §1 to produce one.
 
 ---
 
-## The chain
+## 1. The chain
 
-Run from the repo root, in order:
+From the repo root, in this order:
 
 ```bash
 ruff check . && ruff format --check . && mypy src/ && pytest
 ```
 
-**Order is load-bearing.** Each step catches different errors. Running pytest before
-mypy hides type bugs. Never skip steps.
+CI runs the same four steps through uv (`.github/workflows/ci.yml:36-43`):
+`uv run ruff check .`, `uv run ruff format --check .`, `uv run mypy src/`,
+`uv run pytest -q`. CI appends `-q` to pytest; a local bare `pytest` preserves the
+`-v --tb=short` counts (`pyproject.toml:111`). CI's bare `uv run` is an operator decision
+(gap-08) — do not change it in a docs wave; `uv lock --check` is the read-only lock probe.
+
+**Order is load-bearing:** mypy catches type errors before the suite runs. Do not skip steps.
 
 ---
 
-## Step 1: ruff check .
+## 2. Step 1 — `ruff check .`
 
-Lints both `src/` packages (`capture_proxy` and `model_headroom`).
-
-- Root config: `select = E,W,F,I,UP,B,SIM,RUF,S,C4,RET,TC,FA`
-- `E501` ignored (line length handled by the formatter)
-- `.pi/` and `tools/` excluded
-- Excludes `.pi/` and `tools/`
-
----
-
-## Step 2: ruff format --check .
-
-Checks formatting of both packages against the root config. Same exclusions as step 1.
+Lints the whole root tree, which includes all three `src/` packages. Root config
+(`pyproject.toml:76-91`): `select = E,W,F,I,UP,B,SIM,RUF,S,C4,RET,TC,FA`, `E501` ignored
+(the formatter owns line length), `extend-exclude = [".pi", "tools"]`. Test-specific ignores
+live at `pyproject.toml:85-91` (`tests/*` allows `S101,S104,S603,S108` — the `S104` allowance
+is a config VALUE under test, not a socket bind).
 
 ---
 
-## Step 3: mypy src/
+## 3. Step 2 — `ruff format --check .`
 
-Type-checks `src/` only. **Never `mypy .`** — that sweeps `tests/` and yields
-pre-existing errors.
-
-- Root config: `strict = true` (mypy 2.4.0)
-- `warn_return_any`, `warn_unused_ignores`, `strict` all enabled
-- `mypy src/` takes 1m20s–3m03s; a timeout means *unmeasured*, not green
-- Authority chain: `mypy .` has 20 pre-existing errors in 4 `tests/` files —
-  `mypy src/` is clean across source files
+Checks formatting against the same root config and the same `.pi/`/`tools/` exclusions.
+Non-zero exit means a file needs `ruff format`, not a hand-edit.
 
 ---
 
-## Step 4: pytest
+## 4. Step 3 — `mypy src/`
 
-Runs both test suites. Root `addopts`: `-v --tb=short`, `asyncio_mode = "auto"`,
-`testpaths` = `capture-proxy/tests` + `model_headroom/tests`.
+Type-checks `src/` under `strict = true` with `warn_return_any` and `warn_unused_ignores`
+(`pyproject.toml:93-98`); mypy is pinned `>=2.4.1` in the dev extra (`pyproject.toml:25`).
+
+**Never `mypy .`:** that sweeps `tests/` and reports pre-existing errors, so a clean
+`mypy src/` result is replaced by unrelated noise. The older claim of "20 errors in 4
+`tests/` files" is `unverified:` — it was not re-run under the docs wave's CPU constraint.
+Verify it with `mypy .` from the repo root in the verify env (expect a non-zero exit and
+the error list); compare against the clean `mypy src/`.
+
+A prior measurement recorded 1m20s–3m03s for `mypy src/`; a timeout means *unmeasured*,
+not green. Re-time with `time mypy src/`.
+
+---
+
+## 5. Step 4 — `pytest`
+
+Runs the single root suite. Measured config (`pyproject.toml:108-112`):
+`testpaths = ["model_headroom/tests", "tests"]`, `pythonpath = ["src"]`,
+`addopts = "-v --tb=short"`, `asyncio_mode = "auto"`. There is no nested carrier suite:
+`tests/test_smoke.py` (498 lines) and `tests/test_rerank.py` were restored into root `tests/`
+by `9a37a9c`; the retired `capture-proxy/tests/` path must not be used.
 
 **Two traps, both measured:**
 
-1. The authority's suite needs the package installed editable
-   (`pip install -e .`) or collection fails on
-   `ModuleNotFoundError: model_headroom`.
-2. The carrier's chain is `mypy src/`, not `mypy .`. The carrier's
-   `tests/conftest.py` aborts the run when `pytest-asyncio` is missing — run the
-   suite with `pytest`, not a bare system `pytest`.
+1. The suite needs an editable install or collection fails with
+   `ModuleNotFoundError: model_headroom`. After ANY version bump, the verify env's
+   `dist-info` goes stale and version-consistency tests lie; refresh with
+   `uv pip install --no-deps -e .` (recorded twice on 2026-12-05 in
+   `/tmp/opencode/g14close-scratchpad.md:76` and `/tmp/opencode/bump05-scratchpad.md:46`).
+2. `tests/conftest.py:52-60` aborts collection when `pytest-asyncio` is absent, so a
+   green-looking partial run cannot hide the async `tests/test_upstream.py` surface.
 
-**Coverage:** `pytest` output goes to the root `.pytest_cache/`; coverage to the
-root `htmlcov/` with `source = ["capture_proxy", "model_headroom"]`.
+**Coverage:** `pyproject.toml:114-116` sets
+`source = ["capture_proxy", "model_headroom", "sia"]` (all three packages) and omits tests.
+The floor is `fail_under = 90` (`pyproject.toml:119-120`, added in `03281ad`): 90, not 92,
+because the measured carrier floor is 92% and oscillates ±1pp on a threading-dependent
+branch. Plain `pytest` does not enable coverage; use
+`pytest --cov=capture_proxy --cov=model_headroom --cov=sia --cov-report=term-missing`.
 
 ---
 
-## Publication surface audit (post-sync / pre-release)
+## 6. Publication surface audit (post-sync / pre-release)
 
-**Purpose:** Close C-CAUSE-30c — the public-sync mechanism (clone public temp →
-replace `.git` + `.gitignore`) previously had **no second gate** verifying the
-resulting tree is clean. After a sync and before any release, run this audit:
+**Purpose:** Close C-CAUSE-30c — the public-sync mechanism (clone public temp → replace
+`.git` + `.gitignore`) previously had no second gate verifying the resulting tree is clean.
+Run after a sync and before any release.
+
+**1. Build and list the sdist:**
 
 ```bash
-# 1. Build the sdist and list its contents
-python -m build --sdist  # or: uv build --sdist
-tar -tzf dist/*.tar.gz | sort > /tmp/sdist-contents.txt
-
-# 2. Fail the audit if any non-public surface leaked into the sdist
-grep -E 'capture-proxy/|docs/maintenance/|SESSION-|AGENTS.md|\.pi/|\.codegraph/' /tmp/sdist-contents.txt && \
-  echo "LEAK DETECTED" || echo "sdist clean"
-
-# 3. Cross-check the public tree itself for the same forbidden paths
-git check-ignore AGENTS.md capture-proxy/ docs/maintenance/ .pi/ .codegraph/ || \
-  echo "public tree clean"
+uv build --sdist
+tar -tzf dist/*.tar.gz | sort
 ```
 
-The forbidden paths are: `capture-proxy/`, `docs/maintenance/`, `SESSION-*.md`,
-`AGENTS.md`, `.pi/`, `.codegraph/`. `docs/maintenance/`, `SESSION-*.md`, and the
-agentic/alpha artifacts belong to the private tree and must never reach the public
-tree or the published sdist. The CI publish gate (`publish.yml`) inspects the sdist
-the same way, so this local audit mirrors CI.
+Expected content is exactly the include whitelist at `pyproject.toml:66-74`: `src/**`,
+`pyproject.toml`, `README.md`, `LICENSE`, `CHANGELOG.md`, `RELEASE-NOTES.md`. **No `docs/`
+ship at all** — the old `publish.yml` comment claiming `docs/capture-proxy/` was "kept by
+design" was false and was corrected in this wave.
+
+**2. Fail closed on forbidden names** (mirror of `.github/workflows/publish.yml:47-62`;
+keep the tuple in sync with it — these are forbidden names, not files expected to exist):
+
+```bash
+python - <<'PY'
+import glob, tarfile
+tar = tarfile.open(glob.glob('dist/*.tar.gz')[0])
+names = tar.getnames()
+root = names[0].split('/', 1)[0] + '/' if names else ''
+rel = [n[len(root):] if n.startswith(root) else n for n in names]
+forbidden = (
+    '.annotations/', '.codegraph/', '.githooks/', '.maat/', '.maintenance/',
+    '.mcp.json', '.opencode/', '.opencode/agents/', '.pi/', 'AGENTS.md',
+    'SESSION-', 'failed_reason.txt', 'next-session.md', 'thoughts.jsonl',
+)
+leaks = [n for n in rel if n.startswith(forbidden)]
+print('LEAK DETECTED' if leaks else 'sdist clean', leaks)
+raise SystemExit(1 if leaks else 0)
+PY
+```
+
+The forbidden token is `.maintenance/` (`.gitignore:70`, `publish.yml:52`), NOT
+`docs/maintenance/`: that path was never in the public exclude policy. `capture-proxy/`
+was a nested-checkout path retired with the suite restoration (`9a37a9c`); it is not a
+forbidden token and is absent from the tree.
+
+**3. Cross-check ignore rules on the public tree:**
+
+```bash
+for p in AGENTS.md .githooks/ .maat/ .opencode/ .pi/ .codegraph/; do
+  git check-ignore -q "$p" && echo "ignored: $p" || echo "NOT ignored: $p"
+done
+```
+
+Every line must print `ignored:` (rules at `.gitignore:42`, `:45`, `:66-78`). The old
+`git check-ignore ... || echo "public tree clean"` one-liner printed "clean" on a PARTIAL
+non-ignore — it cannot be used as a gate.
 
 ---
 
-## Per-repo variations
+## 7. Single-root reference
 
-### Authority (model_headroom)
-
-| Aspect | Value |
-|--------|-------|
-| Verify chain | `ruff check . && ruff format --check . && mypy src/ && pytest` |
-| mypy target | `mypy src/` (never `mypy .`) |
-| pytest from | root (testpaths covers both suites) |
-| Coverage target | ≥80% (pyproject.toml enforced) |
-
-### Carrier (capture-proxy)
-
-| Aspect | Value |
-|--------|-------|
-| Verify chain | `uv run ruff check . && uv run mypy src/ && uv run pytest` |
-| mypy target | `mypy src/` (never `mypy .`) |
-| pytest | `uv run --locked pytest` (always pass `--locked`) |
-| ruff format | Not in the carrier's documented chain — GAP-04 |
-
-**Always pass `--locked`** with the carrier: a bare `uv run` re-locks as a side
-effect, so even `ruff format` can rewrite `uv.lock` mid-command. `uv lock --check`
-is the read-only probe.
+| Aspect | Measured value |
+|--------|----------------|
+| Lint | `ruff check .` (`pyproject.toml:76-91`) |
+| Format | `ruff format --check .` (`.github/workflows/ci.yml:39`) |
+| Types | `mypy src/` only (`pyproject.toml:93-98`); never `mypy .` |
+| Tests | `pytest` from root; `["model_headroom/tests", "tests"]` (`pyproject.toml:109`) |
+| Coverage | three sources, `fail_under = 90` (`pyproject.toml:114-120`) |
+| Lock | one `uv.lock`; `uv run --locked` avoids re-lock side effects; CI uses bare `uv run` |
+| Verify env | `/opt/dlami/nvme/sia-hu-verify` — setup in `operations/bootstrap.md` |
 
 ---
 
-## Cross-references
+## 8. Cross-references
 
-- `operations/dev-commands.md` — uv commands, bootstrap scripts
-- `guides/quickstart.md` — install and bootstrap
-- `reference/file-layout.md` — repo layout, where `src/` lives
+- `operations/dev-commands.md` — uv commands, verify-env refresh, carrier CLI
+- `operations/bootstrap.md` — re-clone checklist (hooks, private agents, remotes, verify env)
+- `guides/quickstart.md` — install and first run
+- `reference/file-layout.md` — repo layout and where `src/` lives

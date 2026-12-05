@@ -32,9 +32,10 @@ jobs:
           assert len(tar) == 1, f'expected exactly one sdist, got {tar}'
           z = tarfile.open(tar[0])
           names = z.getnames()
-          # Strip the sdist root component (e.g. sia_hu-0.6.0/) so the check is
-          # path-prefix aware, not substring. This prevents false positives on
-          # legitimate product docs under docs/capture-proxy/ (kept by design).
+          # Strip the sdist root component (e.g. sia_hu-0.7.05/) so the check is
+          # path-prefix aware, not substring. The sdist include whitelist is
+          # src/**, pyproject.toml, README.md, LICENSE, CHANGELOG.md and
+          # RELEASE-NOTES.md (pyproject.toml:66-74) - no docs/ ship at all.
           root = names[0].split('/', 1)[0] if names else ''
           prefix = root + '/'
           rel = [n[len(prefix):] if n.startswith(prefix) else n for n in names]
