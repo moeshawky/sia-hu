@@ -372,6 +372,44 @@ class TestRecoveryPath:
     def test_missing_delta_file_exits_one(self, tmp_path: Path) -> None:
         assert main(["--weight-deltas", str(tmp_path / "no.json")]) == 1
 
+    def test_named_lm_head_delta_is_refused_and_force_overrides(
+        self, tmp_path: Path, capsys
+    ) -> None:
+        gen = torch.Generator().manual_seed(3)
+        truth = torch.randn(10, generator=gen)
+        truth = truth / truth.norm()
+        deltas = [
+            torch.outer(truth, torch.randn(6, 10, generator=gen) @ truth)
+            for _ in range(4)
+        ]
+        entries: list[object] = [
+            {
+                "name": f"model.layers.{i}.mlp.down_proj",
+                "delta": deltas[i].tolist(),
+            }
+            for i in range(3)
+        ]
+        entries.append({"name": "lm_head", "delta": deltas[3].tolist()})
+        path = tmp_path / "deltas.json"
+        path.write_text(json.dumps({"deltas": entries}))
+        assert main(["--weight-deltas", str(path)]) == 1
+        assert "lm_head" in capsys.readouterr().err
+        # --device cpu keeps this witness off the host's CUDA-SVD flake
+        # channel; the refusal gate itself fires before any SVD.
+        rc = main(
+            [
+                "--weight-deltas",
+                str(path),
+                "--force",
+                "--device",
+                "cpu",
+                "--output-format",
+                "json",
+            ]
+        )
+        assert rc == 0
+        assert json.loads(capsys.readouterr().out)["direction_status"] == "computed"
+
 
 class TestReportRendering:
     def _report(self):
@@ -458,6 +496,49 @@ class TestReportRendering:
             error_message="nothing to see",
         )
         assert "not computed" in generate_refusal_report(report)
+
+    def test_cohen_d_presentation_is_axis_aware(self) -> None:
+        from model_headroom.models.types import (
+            RefusalDirectionReport,
+            RefusalLayerStat,
+        )
+
+        stat = RefusalLayerStat(
+            layer_name="l0",
+            layer_index=0,
+            harmful_count=2,
+            harmless_count=2,
+            cohen_d=0.4,
+            mean_norm=1.0,
+            masked_count=0,
+            direction_norm=1.0,
+            orthogonality_with_harmless_mean=0.0,
+        )
+        base = {
+            "hidden_size": 0,
+            "harmful_count": 2,
+            "harmless_count": 2,
+            "layer_stats": [stat],
+            "cohen_d": 0.4,
+        }
+        mean_diff = generate_refusal_report(
+            RefusalDirectionReport(axis="mean_difference", **base)
+        )
+        weight_delta = generate_refusal_report(
+            RefusalDirectionReport(axis="weight_delta_svd", **base)
+        )
+        # The limitations block word-wraps at terminal width; compare on
+        # whitespace-normalized text so the assertions bind to content, not
+        # to line breaks.
+        mean_diff = " ".join(mean_diff.split())
+        weight_delta = " ".join(weight_delta.split())
+        assert "higher = better separation" in mean_diff
+        assert "were not separated" in mean_diff
+        assert "svd dominance" in weight_delta
+        assert "rank-1 energy fraction" in weight_delta
+        assert "higher = better separation" not in weight_delta
+        assert "were not separated" not in weight_delta
+        assert "not rank-1" in weight_delta
 
 
 class TestIsolation:

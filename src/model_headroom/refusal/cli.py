@@ -103,6 +103,13 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "not produce abliterated checkpoints.",
     )
     parser.add_argument(
+        "--force",
+        action="store_true",
+        help="With --weight-deltas, recover even when entry names match "
+        "vocab-space matrices (embed/lm_head): the residual-space-only gate "
+        "normally refuses them",
+    )
+    parser.add_argument(
         "--layer-name",
         help="Select this exact layer instead of the depth heuristic",
     )
@@ -860,8 +867,8 @@ def main(argv: list[str] | None = None) -> int:
             spec,
         )
     elif args.weight_deltas:
-        deltas = load_weight_deltas_from_json(args.weight_deltas)
-        if deltas is None:
+        loaded_deltas = load_weight_deltas_from_json(args.weight_deltas)
+        if loaded_deltas is None:
             print(
                 "error: loading weight deltas\n"
                 f"  Cause:  failed to load weight deltas from {args.weight_deltas}\n"
@@ -870,7 +877,13 @@ def main(argv: list[str] | None = None) -> int:
                 file=sys.stderr,
             )
             return 1
-        report = recover_direction_from_weight_deltas(deltas, spec, device=args.device)
+        deltas, delta_names = loaded_deltas
+        report = recover_direction_from_weight_deltas(
+            deltas,
+            spec,
+            device=args.device,
+            delta_names=None if args.force else delta_names,
+        )
     else:
         try:
             loaded = _load_offline(args) or _load_live(args)

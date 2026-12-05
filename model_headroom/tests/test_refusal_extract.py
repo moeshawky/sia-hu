@@ -9,6 +9,7 @@ import torch
 
 from model_headroom.models.types import RefusalDirectionSpec, ResidualBatch
 from model_headroom.refusal.extract import (
+    _prepare,
     cohens_d_along,
     compute_refusal_direction,
     difference_of_means,
@@ -253,6 +254,19 @@ class TestComputeRefusalDirection:
         )
         assert report.direction_status == "error"
 
+    def test_selection_error_reports_first_layer_counts_not_cross_layer_sums(
+        self,
+    ) -> None:
+        harmful, harmless = _contrastive(seed=44, separation=1.0)
+        report = compute_refusal_direction(
+            [_batch("l0", harmful), _batch("l1", harmful)],
+            [_batch("l0", harmless), _batch("l1", harmless)],
+            RefusalDirectionSpec(min_pairs=1, layer_index=99),
+        )
+        assert report.direction_status == "error"
+        assert report.harmful_count == harmful.shape[0]
+        assert report.harmless_count == harmless.shape[0]
+
     def test_depth_fraction_selects_interior_layer(self) -> None:
         harmful, harmless = _contrastive(seed=16, separation=1.0)
         names = [f"l{i}" for i in range(5)]
@@ -333,15 +347,36 @@ class TestWinsorization:
 
 
 class TestFloat64Means:
-    def test_mean_is_accurate_where_float32_drifts(self) -> None:
-        gen = torch.Generator().manual_seed(11)
-        rows = torch.randn(4096, 256, generator=gen) * 1e-3
-        harm = rows + 1e-3
-        harm_h, harm_s = harm.double().mean(0), harm.double().mean(0)
-        diff = harm_h - harm_s
-        assert diff.abs().max().item() == 0.0
-        drift = (harm.float().mean(0) - harm.float().mean(0)).abs().max().item()
-        assert drift == 0.0
+    def test_shipped_direction_follows_f64_not_the_f32_rounded_means(self) -> None:
+        # Deterministic cancellation witness: column 0 rows are f32 grid values
+        # 2500 and 2500 + ulp (ulp(2500) = 2.4414e-4). The f64 row means land at
+        # one-third and two-thirds of the grid spacing, so casting each mean to
+        # float32 before subtracting replaces the true difference (-ulp/3) with
+        # -ulp: a two-times-size error relative to the 0.05 signal columns.
+        x1 = 2500.0
+        x2 = 2500.0 + 2.44140625e-4
+        harmful = torch.tensor(
+            [[x1, 0.05, 0.0, 7.0], [x1, 0.05, 0.0, 7.0], [x2, 0.05, 0.0, 7.0]]
+        )
+        harmless = torch.tensor(
+            [[x1, 0.0, -0.05, 7.0], [x2, 0.0, -0.05, 7.0], [x2, 0.0, -0.05, 7.0]]
+        )
+        spec = RefusalDirectionSpec(min_pairs=1)
+        report = compute_refusal_direction(
+            [_batch("l0", harmful)], [_batch("l0", harmless)], spec
+        )
+        assert report.direction is not None
+        truth = harmful.double().mean(0) - harmless.double().mean(0)
+        truth_unit = truth / truth.norm()
+        shipped = float(report.direction.double() @ truth_unit)
+        rounded = harmful.double().mean(0).to(torch.float32) - harmless.double().mean(
+            0
+        ).to(torch.float32)
+        rounded_unit = rounded / rounded.norm()
+        f32_path = float(rounded_unit.double() @ truth_unit)
+        assert shipped > 1.0 - 2e-7
+        assert f32_path < 1.0 - 5e-7
+        assert shipped - f32_path > 5e-7
 
 
 class TestWinsorizedDirection:
@@ -382,6 +417,32 @@ class TestWinsorizedDirection:
         )
         assert report.direction is not None
         assert float(report.direction.norm()) == pytest.approx(1.0, abs=1e-5)
+
+
+class TestMaskIdentifiedOnRawRows:
+    """S5: the mask reads raw row norms; winsorizing first erases them."""
+
+    def test_both_flags_mask_the_massive_activation_rows(self) -> None:
+        gen = torch.Generator().manual_seed(11)
+        rows = torch.randn(32, 256, generator=gen) * 5.0
+        for k in range(4):
+            rows[k, 10 + k] = 4500.0
+        spec = RefusalDirectionSpec(
+            min_pairs=1, massive_activation_sigma=2.0, winsorize_quantile=0.95
+        )
+        kept, masked = _prepare(_batch("L", rows), spec)
+        assert masked == 4
+        assert kept.shape[0] == 28
+        flagged = sorted(
+            int(i) for i in massive_activation_mask(rows, 2.0).nonzero().flatten()
+        )
+        assert flagged == [0, 1, 2, 3]
+        flat = torch.full((32, 256), 5.0)
+        report = compute_refusal_direction(
+            [_batch("L", rows)], [_batch("L", flat)], spec
+        )
+        assert report.direction_status == "computed"
+        assert report.masked_count == 4
 
 
 class TestBfloat16Dtype:

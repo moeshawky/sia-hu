@@ -17,6 +17,19 @@ _LIMITATIONS = (
     "no direction should be applied from it."
 )
 
+_LIMITATIONS_WEIGHT_DELTA = (
+    "A recovered direction is a rank-1 approximation. Check cohen_d before use: "
+    "on the weight_delta_svd axis it is the svd dominance, the rank-1 energy "
+    "fraction of the weight deltas (0..1); a low value means the deltas are not "
+    "rank-1 and says nothing about prompt-set separation."
+)
+
+_SWEEP_HEADER_EFFECT_SIZE = "Layer sweep (cohen d, higher = better separation)"
+_SWEEP_HEADER_SVD_DOMINANCE = (
+    "Layer sweep (cohen d := svd dominance, rank-1 energy fraction of weight "
+    "deltas, 0..1)"
+)
+
 
 def _row(label: str, value: object) -> str:
     return f"  {label:<28} {value}"
@@ -58,12 +71,17 @@ def generate_refusal_report(report: RefusalDirectionReport) -> str:
         lines.append(_row("orthogonalized", report.orthogonalized))
     if report.cohen_d is None:
         lines.append(_row("cohen d", "-"))
+    elif report.axis == "weight_delta_svd":
+        lines.append(_row("cohen d (svd dominance)", f"{report.cohen_d:.4f}"))
     else:
         lines.append(_row("cohen d", f"{report.cohen_d:.4f}"))
     lines.append("")
 
     if report.layer_stats:
-        lines.append("Layer sweep (cohen d, higher = better separation)")
+        if report.axis == "weight_delta_svd":
+            lines.append(_SWEEP_HEADER_SVD_DOMINANCE)
+        else:
+            lines.append(_SWEEP_HEADER_EFFECT_SIZE)
         lines.append(
             f"  {'layer':<34} {'idx':>4} {'n_h':>5} {'n_s':>5} {'cohen_d':>10} {'orth':>8}"
         )
@@ -86,7 +104,10 @@ def generate_refusal_report(report: RefusalDirectionReport) -> str:
         lines.append("")
 
     lines.append("Limitations")
-    for line in _wrap(_LIMITATIONS, _WIDTH - 4):
+    limitations = (
+        _LIMITATIONS_WEIGHT_DELTA if report.axis == "weight_delta_svd" else _LIMITATIONS
+    )
+    for line in _wrap(limitations, _WIDTH - 4):
         lines.append(f"  {line}")
     lines.append("=" * _WIDTH)
     return "\n".join(lines)

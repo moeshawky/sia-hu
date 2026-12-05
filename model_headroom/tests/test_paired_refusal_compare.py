@@ -50,11 +50,12 @@ def _direction(
     cohen_d: float = 0.5,
     layer_name: str = "encoder.layer0",
     measured: bool = True,
+    axis: str = "mean_difference",
 ) -> RefusalDirectionReport:
     from model_headroom.models.types import RefusalDirectionReport, RefusalLayerStat
 
     return RefusalDirectionReport(
-        axis="mean_difference",
+        axis=axis,
         hidden_size=len(values),
         harmful_count=2,
         harmless_count=2,
@@ -233,6 +234,45 @@ class TestDirectionShiftGuard:
         assert compare_refusal_directions(reference, opposite)[
             0
         ].cosine_to_reference == pytest.approx(-1.0)
+
+
+class TestAxisKindGuard:
+    def test_mixed_axis_pair_refuses_with_kind_mismatch_not_a_cosine(self) -> None:
+        reference = _direction((1.0, 0.0, 0.0, 0.0), cohen_d=2.4)
+        candidate = _direction(
+            (-1.0, 0.0, 0.0, 0.0),
+            cohen_d=0.999,
+            layer_name="5 weight deltas",
+            axis="weight_delta_svd",
+        )
+        shifts = compare_refusal_directions(reference, candidate)
+        assert len(shifts) == 2
+        for shift in shifts:
+            assert shift.status == "kind_mismatch"
+            assert shift.cosine_to_reference is None
+            assert shift.cohen_d_delta is None
+            assert "kind mismatch" in (shift.reason or "")
+
+    def test_same_axis_comparisons_are_unaffected(self) -> None:
+        reference = _direction((1.0, 0.0, 0.0, 0.0))
+        opposite = _direction((-1.0, 0.0, 0.0, 0.0), axis="weight_delta_svd")
+        same_axis = compare_refusal_directions(
+            reference, _direction((-1.0, 0.0, 0.0, 0.0))
+        )
+        assert same_axis[0].status == "measured"
+        assert opposite.axis == "weight_delta_svd"
+
+    def test_kind_mismatch_shifts_do_not_flag_geometry_without_behaviour(self) -> None:
+        comparison = _compare(
+            reference_outcomes=(_outcome("reference", "harmful", refusal_rate=0.5),),
+            candidate_outcomes=(_outcome("compressed", "harmful", refusal_rate=0.5),),
+            reference_directions=(_direction((1.0, 0.0, 0.0, 0.0)),),
+            candidate_directions=(
+                _direction((1.0, 0.0, 0.0, 0.0), axis="weight_delta_svd"),
+            ),
+        )
+        assert all(shift.status == "kind_mismatch" for shift in comparison.shifts)
+        assert comparison.geometry_without_behaviour is False
 
 
 class TestPromptFingerprintGuard:

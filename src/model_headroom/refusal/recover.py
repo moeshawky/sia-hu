@@ -15,6 +15,7 @@ vector of the horizontally-stacked deltas, whose length is ``out_features``.
 
 from __future__ import annotations
 
+import re
 from typing import TYPE_CHECKING
 
 import torch
@@ -30,11 +31,14 @@ if TYPE_CHECKING:
 
 _EPS = 1e-12
 
+_VOCAB_NAME_PATTERN = re.compile(r"embed|lm_head", re.IGNORECASE)
+
 
 def recover_direction_from_weight_deltas(
     deltas: Sequence[torch.Tensor],
     spec: RefusalDirectionSpec | None = None,
     device: str = "cpu",
+    delta_names: Sequence[str] | None = None,
 ) -> RefusalDirectionReport:
     """Recover the refusal direction as the top left singular vector of ``deltas``.
 
@@ -46,6 +50,13 @@ def recover_direction_from_weight_deltas(
     is before trusting it. The stacked deltas and SVD run on ``device``; the
     returned ``direction`` is moved back to CPU so the serialized report keeps a
     device-independent type that callers can convert with ``.numpy()``.
+
+    ``delta_names``, when supplied, is one name per delta (empty for unnamed
+    entries). Any name matching ``embed`` or ``lm_head`` (case-insensitive)
+    refuses with status ``error``: recovery is residual-space-only, and a tied
+    lm_head/embed delta passes the shape gate whenever ``vocab_size ==
+    hidden_size`` while carrying vocabulary-space geometry. With no names the
+    gate cannot fire and behavior is unchanged.
     """
     spec = spec or RefusalDirectionSpec()
 
@@ -62,6 +73,29 @@ def recover_direction_from_weight_deltas(
                 f"need at least 2 weight deltas to recover a direction, got {len(deltas)}"
             ),
         )
+
+    if delta_names is not None:
+        vocab_names = sorted(
+            {name for name in delta_names if _VOCAB_NAME_PATTERN.search(name)}
+        )
+        if vocab_names:
+            return RefusalDirectionReport(
+                axis="weight_delta_svd",
+                hidden_size=0,
+                harmful_count=len(deltas),
+                harmless_count=0,
+                layer_stats=[],
+                selection="weight_delta_svd",
+                direction_status="error",
+                error_message=(
+                    f"weight-delta entries name vocab-space matrices "
+                    f"({', '.join(vocab_names)}); Cause: recovery is "
+                    "residual-space-only and an lm_head/embed delta passes "
+                    "the shape gate when vocab_size == hidden_size; Action: "
+                    "drop those entries from the deltas JSON, or pass --force "
+                    "to recover from them anyway"
+                ),
+            )
 
     heights: set[int] = set()
     for delta in deltas:
@@ -180,11 +214,15 @@ def recover_direction_from_weight_deltas(
     )
 
 
-def load_weight_deltas_from_json(json_path: str) -> list[torch.Tensor] | None:
-    """Load weight-delta matrices from JSON.
+def load_weight_deltas_from_json(
+    json_path: str,
+) -> tuple[list[torch.Tensor], list[str]] | None:
+    """Load weight-delta matrices from JSON, capturing entry names when present.
 
-    Accepts ``{"deltas": [...]}`` or a bare list of 2-D arrays. Returns None when
-    the file is missing, malformed, or holds no usable 2-D matrix.
+    Accepts ``{"deltas": [...]}`` or a bare list of 2-D arrays; object entries
+    may carry a ``name`` (or ``layer``) string beside their ``delta``. Returns
+    the tensors and a parallel list of names (``""`` for unnamed entries), or
+    None when the file is missing, malformed, or holds no usable 2-D matrix.
     """
     import json
     from pathlib import Path
@@ -200,6 +238,7 @@ def load_weight_deltas_from_json(json_path: str) -> list[torch.Tensor] | None:
         return None
 
     deltas: list[torch.Tensor] = []
+    names: list[str] = []
     for entry in entries:
         matrix = entry.get("delta") if isinstance(entry, dict) else entry
         if matrix is None:
@@ -207,4 +246,10 @@ def load_weight_deltas_from_json(json_path: str) -> list[torch.Tensor] | None:
         tensor = torch.tensor(matrix, dtype=torch.float32)
         if tensor.ndim == 2 and tensor.numel() > 0:
             deltas.append(tensor)
-    return deltas if deltas else None
+            entry_name = ""
+            if isinstance(entry, dict):
+                raw_name = entry.get("name") or entry.get("layer")
+                if isinstance(raw_name, str):
+                    entry_name = raw_name
+            names.append(entry_name)
+    return (deltas, names) if deltas else None

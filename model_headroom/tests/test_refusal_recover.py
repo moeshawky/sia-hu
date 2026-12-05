@@ -146,24 +146,48 @@ class TestDeltaLoading:
     def test_loads_wrapped_document(self, tmp_path: Path) -> None:
         path = tmp_path / "deltas.json"
         path.write_text(json.dumps({"deltas": [[[1.0, 2.0], [3.0, 4.0]]]}))
-        deltas = load_weight_deltas_from_json(str(path))
-        assert deltas is not None
+        loaded = load_weight_deltas_from_json(str(path))
+        assert loaded is not None
+        deltas, names = loaded
         assert len(deltas) == 1
         assert deltas[0].shape == (2, 2)
+        assert names == [""]
 
     def test_loads_bare_list(self, tmp_path: Path) -> None:
         path = tmp_path / "deltas.json"
         path.write_text(json.dumps([[[1.0, 2.0], [3.0, 4.0]]]))
-        deltas = load_weight_deltas_from_json(str(path))
-        assert deltas is not None
+        loaded = load_weight_deltas_from_json(str(path))
+        assert loaded is not None
+        deltas, names = loaded
         assert len(deltas) == 1
+        assert names == [""]
 
     def test_loads_object_entries(self, tmp_path: Path) -> None:
         path = tmp_path / "deltas.json"
         path.write_text(json.dumps({"deltas": [{"delta": [[1.0], [2.0]]}]}))
-        deltas = load_weight_deltas_from_json(str(path))
-        assert deltas is not None
+        loaded = load_weight_deltas_from_json(str(path))
+        assert loaded is not None
+        deltas, names = loaded
         assert deltas[0].shape == (2, 1)
+        assert names == [""]
+
+    def test_captures_entry_names(self, tmp_path: Path) -> None:
+        path = tmp_path / "deltas.json"
+        path.write_text(
+            json.dumps(
+                {
+                    "deltas": [
+                        {"name": "model.layers.0.mlp.gate_proj", "delta": [[1.0]]},
+                        {"layer": "lm_head", "delta": [[2.0]]},
+                        {"delta": [[3.0]]},
+                    ]
+                }
+            )
+        )
+        loaded = load_weight_deltas_from_json(str(path))
+        assert loaded is not None
+        _, names = loaded
+        assert names == ["model.layers.0.mlp.gate_proj", "lm_head", ""]
 
     def test_missing_file_returns_none(self, tmp_path: Path) -> None:
         assert load_weight_deltas_from_json(str(tmp_path / "nope.json")) is None
@@ -176,9 +200,11 @@ class TestDeltaLoading:
     def test_one_dimensional_entries_are_skipped(self, tmp_path: Path) -> None:
         path = tmp_path / "deltas.json"
         path.write_text(json.dumps({"deltas": [[1.0, 2.0], [[3.0, 4.0]]]}))
-        deltas = load_weight_deltas_from_json(str(path))
-        assert deltas is not None
+        loaded = load_weight_deltas_from_json(str(path))
+        assert loaded is not None
+        deltas, names = loaded
         assert len(deltas) == 1
+        assert names == [""]
 
     def test_all_skipped_returns_none(self, tmp_path: Path) -> None:
         path = tmp_path / "deltas.json"
@@ -191,13 +217,56 @@ class TestDeltaLoading:
         assert load_weight_deltas_from_json(str(path)) is None
 
 
+class TestVocabSpaceNameGate:
+    def test_lm_head_named_entry_is_refused(self) -> None:
+        deltas, _ = _rank1_deltas(seed=8)
+        report = recover_direction_from_weight_deltas(
+            deltas, delta_names=["model.layers.0", "lm_head", "", ""]
+        )
+        assert report.direction_status == "error"
+        assert report.direction is None
+        assert "lm_head" in (report.error_message or "")
+        assert "Cause" in (report.error_message or "")
+        assert "Action" in (report.error_message or "")
+
+    def test_embed_named_entry_is_refused(self) -> None:
+        deltas, _ = _rank1_deltas(seed=9)
+        report = recover_direction_from_weight_deltas(
+            deltas, delta_names=["word_embeddings", "", "", ""]
+        )
+        assert report.direction_status == "error"
+        assert "word_embeddings" in (report.error_message or "")
+
+    def test_unnamed_entries_still_compute(self) -> None:
+        deltas, truth = _rank1_deltas(seed=10)
+        report = recover_direction_from_weight_deltas(
+            deltas, delta_names=["", "", "", ""]
+        )
+        assert report.direction_status == "computed"
+        assert report.direction is not None
+        assert abs(abs(float(report.direction @ truth)) - 1.0) < 1e-4
+
+    def test_residual_space_names_still_compute(self) -> None:
+        deltas, _ = _rank1_deltas(seed=11)
+        report = recover_direction_from_weight_deltas(
+            deltas,
+            delta_names=[
+                "model.layers.0.mlp.gate_proj",
+                "model.layers.1.mlp.gate_proj",
+                "",
+                "",
+            ],
+        )
+        assert report.direction_status == "computed"
+
+
 def test_roundtrip_file_to_recovery(tmp_path: Path) -> None:
     deltas, truth = _rank1_deltas(seed=7, out=3, hidden=5)
     path = tmp_path / "deltas.json"
     path.write_text(json.dumps({"deltas": [d.tolist() for d in deltas]}))
     loaded = load_weight_deltas_from_json(str(path))
     assert loaded is not None
-    report = recover_direction_from_weight_deltas(loaded)
+    report = recover_direction_from_weight_deltas(loaded[0], delta_names=loaded[1])
     assert report.direction is not None
     assert abs(abs(float(report.direction @ truth)) - 1.0) < 1e-4
     assert not math.isnan(report.cohen_d or 0.0)

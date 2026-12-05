@@ -156,16 +156,25 @@ def _ordered_index(
 def _prepare(
     batch: ResidualBatch, spec: RefusalDirectionSpec
 ) -> tuple[torch.Tensor, int]:
-    """Apply massive-activation masking. Returns the kept rows and the masked count."""
+    """Apply massive-activation masking, then winsorize the surviving rows.
+
+    Returns the kept rows and the masked count. The mask is identified on the
+    raw (un-winsorized) rows: winsorizing first compresses exactly the outlier
+    norms the mask reads, so the filter would miss every massive-activation
+    prompt it exists to catch (cf. Yang et al. arXiv:2402.17762, which
+    identifies on raw magnitude statistics and clamps afterwards).
+    """
     activations = batch.activations
     if activations.dtype != torch.float32:
         activations = activations.to(torch.float32)
+    masked = 0
+    if spec.massive_activation_sigma is not None:
+        mask = massive_activation_mask(activations, spec.massive_activation_sigma)
+        activations = activations[~mask]
+        masked = int(mask.sum().item())
     if spec.winsorize_quantile is not None:
         activations = winsorize_residuals(activations, spec.winsorize_quantile)
-    if spec.massive_activation_sigma is None:
-        return activations, 0
-    mask = massive_activation_mask(activations, spec.massive_activation_sigma)
-    return activations[~mask], int(mask.sum().item())
+    return activations, masked
 
 
 def _width(batch: ResidualBatch) -> int | None:
@@ -181,11 +190,16 @@ def _layer_stat(
     harmful: ResidualBatch,
     harmless: ResidualBatch,
     spec: RefusalDirectionSpec,
-) -> tuple[RefusalLayerStat, torch.Tensor | None, torch.Tensor | None]:
-    """Measure one layer. Returns the stat plus the kept harmful/harmless rows.
+) -> tuple[
+    RefusalLayerStat, torch.Tensor | None, torch.Tensor | None, torch.Tensor | None
+]:
+    """Measure one layer. Returns the stat, kept rows, and the raw float64 mean difference.
 
-    The direction is None when the layer cannot be measured; the stat still
-    reports counts so the caller can see why.
+    The direction and the raw difference are None when the layer cannot be
+    measured; the stat still reports counts so the caller can see why. The
+    caller ships its direction from the float64 difference: normalizing that
+    quantity (and only then casting to float32) keeps the cancellation benefit
+    ``difference_of_means`` promises on the shipped vector too.
     """
     h_width = _width(harmful)
     s_width = _width(harmless)
@@ -212,16 +226,17 @@ def _layer_stat(
         )
 
     if hidden is None or h_width is None or s_width is None or h_width != s_width:
-        return (_empty(math.nan), None, None)
+        return (_empty(math.nan), None, None, None)
     if n_h == 0 or n_s == 0:
-        return (_empty(math.nan), None, None)
+        return (_empty(math.nan), None, None, None)
     if not torch.isfinite(kept_h).all() or not torch.isfinite(kept_s).all():
-        return (_empty(math.nan), None, None)
+        return (_empty(math.nan), None, None, None)
 
-    raw = difference_of_means(kept_h, kept_s).to(torch.float32)
+    raw_f64 = difference_of_means(kept_h, kept_s)
+    raw = raw_f64.to(torch.float32)
     raw_norm = float(raw.norm())
     if raw_norm < _EPS:
-        return (_empty(0.0), None, None)
+        return (_empty(0.0), None, None, None)
 
     unit = raw / raw_norm
     _, harmless_mean = row_means(kept_h, kept_s)
@@ -240,7 +255,7 @@ def _layer_stat(
         direction_norm=raw_norm,
         orthogonality_with_harmless_mean=orthogonality,
     )
-    return (stat, kept_h, kept_s)
+    return (stat, kept_h, kept_s, raw_f64)
 
 
 def _select_index(shared: Sequence[str], spec: RefusalDirectionSpec) -> tuple[int, str]:
@@ -298,20 +313,27 @@ def compute_refusal_direction(
         )
 
     stats: list[RefusalLayerStat] = []
-    rows: list[tuple[torch.Tensor | None, torch.Tensor | None]] = []
+    rows: list[
+        tuple[torch.Tensor | None, torch.Tensor | None, torch.Tensor | None]
+    ] = []
     for index, name in enumerate(shared):
-        stat, kept_h, kept_s = _layer_stat(index, name, h_by[name], s_by[name], spec)
+        stat, kept_h, kept_s, raw_f64 = _layer_stat(
+            index, name, h_by[name], s_by[name], spec
+        )
         stats.append(stat)
-        rows.append((kept_h, kept_s))
+        rows.append((kept_h, kept_s, raw_f64))
 
     try:
         chosen, how = _select_index(shared, spec)
     except ValueError as exc:
+        # Report the first shared layer's stat: every other path renders one
+        # layer's counts, and a cross-layer sum would double-count prompts/side.
+        first = stats[0]
         return RefusalDirectionReport(
             axis="mean_difference",
             hidden_size=0,
-            harmful_count=sum(s.harmful_count for s in stats),
-            harmless_count=sum(s.harmless_count for s in stats),
+            harmful_count=first.harmful_count,
+            harmless_count=first.harmless_count,
             layer_stats=stats,
             selection="none",
             direction_status="error",
@@ -319,7 +341,7 @@ def compute_refusal_direction(
         )
 
     stat = stats[chosen]
-    kept_h, kept_s = rows[chosen]
+    kept_h, kept_s, raw_f64 = rows[chosen]
     total_masked = sum(s.masked_count for s in stats)
 
     def _incomplete(message: str) -> RefusalDirectionReport:
@@ -340,7 +362,7 @@ def compute_refusal_direction(
             error_message=message,
         )
 
-    if kept_h is None or kept_s is None:
+    if kept_h is None or kept_s is None or raw_f64 is None:
         return _incomplete(
             f"layer {stat.layer_name!r} has no measurable direction "
             f"(harmful={stat.harmful_count}, harmless={stat.harmless_count}, "
@@ -354,10 +376,10 @@ def compute_refusal_direction(
             f"{spec.min_pairs}"
         )
 
-    means_h, means_s = row_means(kept_h, kept_s)
-    direction = normalize(means_h - means_s)
+    direction = normalize(raw_f64).to(torch.float32)
     if spec.orthogonalize:
-        direction = normalize(orthogonalize_against(direction, means_s))
+        _, harmless_mean = row_means(kept_h, kept_s)
+        direction = normalize(orthogonalize_against(direction, harmless_mean))
 
     return RefusalDirectionReport(
         axis="mean_difference",

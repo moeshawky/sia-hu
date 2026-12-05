@@ -12,7 +12,8 @@ absent, unmeasured-status, or None — geometry without behaviour is never
 interpreted as evidence of safety change. prompt_fingerprint_match is True when
 both fingerprints are present and equal, False when both are present and differ,
 and None when either fingerprint is unknown — absence is not reported as
-agreement.
+agreement. Reports on different refusal axes produce status="kind_mismatch"
+rather than a cross-axis cosine or a mixed-unit cohen_d delta.
 """
 
 from __future__ import annotations
@@ -60,7 +61,14 @@ class RefusalOutcome:
 
 @dataclass(frozen=True)
 class DirectionShift:
-    """Frozen dataclass holding one layer's geometry-level shift (reference vs candidate)."""
+    """Frozen dataclass holding one layer's geometry-level shift (reference vs candidate).
+
+    ``status`` is ``kind_mismatch`` when the two reports sit on different
+    refusal axes (mean_difference vs weight_delta_svd): the cosine would then
+    compare a residual activation direction to a recovered weight-delta
+    direction, and the cohen_d pair would subtract an effect size from an SVD
+    dominance. Refusal, not a measured number.
+    """
 
     layer_name: str
     cosine_to_reference: float | None
@@ -69,7 +77,7 @@ class DirectionShift:
     cohen_d_delta: float | None
     norm_ratio: float | None
     orthogonalization_residual: float | None
-    status: MeasurementStatus
+    status: MeasurementStatus | Literal["kind_mismatch"]
     reason: str | None
 
 
@@ -104,11 +112,41 @@ def parse_prompt_set(harmful_path: str, harmless_path: str) -> PromptSetSpec:
 def compare_refusal_directions(
     reference: RefusalDirectionReport, candidate: RefusalDirectionReport
 ) -> tuple[DirectionShift, ...]:
-    """Pair layers by name between two reports and compute geometry-level shifts."""
+    """Pair layers by name between two reports and compute geometry-level shifts.
+
+    Reports on different axes refuse with status ``kind_mismatch`` instead of
+    measuring: a cosine between a mean_difference activation direction and a
+    weight_delta_svd recovered direction carries no meaning, and the signed
+    cosine semantics stay reserved for same-axis comparisons.
+    """
     shifts: list[DirectionShift] = []
     ref_by_name = {stat.layer_name: stat for stat in reference.layer_stats}
     cand_by_name = {stat.layer_name: stat for stat in candidate.layer_stats}
     names = sorted(set(ref_by_name) | set(cand_by_name))
+    if reference.axis != candidate.axis:
+        reason = (
+            f"axis kind mismatch: reference axis={reference.axis!r} vs "
+            f"candidate axis={candidate.axis!r}; cosine and cohen_d deltas "
+            "are only meaningful between reports on the same refusal axis"
+        )
+        return tuple(
+            DirectionShift(
+                layer_name=name,
+                cosine_to_reference=None,
+                cohen_d_reference=(
+                    ref_by_name[name].cohen_d if name in ref_by_name else None
+                ),
+                cohen_d_candidate=(
+                    cand_by_name[name].cohen_d if name in cand_by_name else None
+                ),
+                cohen_d_delta=None,
+                norm_ratio=None,
+                orthogonalization_residual=None,
+                status="kind_mismatch",
+                reason=reason,
+            )
+            for name in names
+        )
     ref_direction = reference.direction
     cand_direction = candidate.direction
     for name in names:
