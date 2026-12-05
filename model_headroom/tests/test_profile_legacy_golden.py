@@ -11,6 +11,12 @@ Three tiers, one kill criterion:
   signature guard until W2 wires the ``profile`` kwarg.
 - Falsifiability control: perturbing DEFAULT_SIGNAL_WEIGHTS must make the
   Tier 1 comparison go RED; an unfalsifiable gate is not a gate.
+
+Environment seals (CI repair 2026-12-05, run 47501799942): byte identity is
+host-keyed. The suite resolves the MANIFEST seal matching this host's
+environment fingerprint; an unsealed host fails CLOSED with a gzip+base64
+payload dump (never skipped, never tolerant), so every committed lock stays
+byte-exact for exactly the environment class it was recorded from.
 """
 
 from __future__ import annotations
@@ -71,9 +77,52 @@ def _load_manifest() -> dict[str, object]:
     return json.loads((GOLDEN_DIR / "MANIFEST.json").read_text())
 
 
-def _load_golden(name: str) -> dict[str, object]:
-    filename: str = gen.golden_filename(name)
-    return json.loads((GOLDEN_DIR / filename).read_text())
+def _active_seal(manifest: dict[str, object]) -> dict[str, object] | None:
+    """Return the seal entry matching this host's environment fingerprint."""
+    want = gen.seal_id(gen.environment_fingerprint())
+    seals = manifest.get("seals")
+    if not isinstance(seals, list):
+        return None
+    for entry in seals:
+        if isinstance(entry, dict) and entry.get("id") == want:
+            return entry
+    return None
+
+
+def _fail_missing_seal(name: str, current_wire: dict[str, object]) -> None:
+    """Fail closed, recording this environment's exact payload in the log.
+
+    A host with no committed seal is a missing measurement, never a pass: the
+    dump in the message is the byte-exact canonical fixture serialization
+    (gzip+base64) so the seal can be committed and the next run locks it.
+    """
+    fingerprint = gen.environment_fingerprint()
+    pytest.fail(
+        "GOLDEN SEAL MISSING (fail-closed): no seal matches this environment; "
+        "decode payload_gz_b64 and commit it as the seal for this fingerprint. "
+        f"fingerprint={json.dumps(fingerprint, sort_keys=True)} "
+        f"fixture={name} payload_gz_b64={gen.payload_dump(current_wire)}"
+    )
+
+
+def _load_golden(name: str, current_wire: dict[str, object]) -> dict[str, object]:
+    """Golden payload for one fixture from the seal valid on this host."""
+    manifest = _load_manifest()
+    seal = _active_seal(manifest)
+    if seal is None:
+        _fail_missing_seal(name, current_wire)
+        raise AssertionError  # unreachable; pytest.fail raises
+    fixtures = seal["fixtures"]
+    assert isinstance(fixtures, list)
+    for entry in fixtures:
+        assert isinstance(entry, dict)
+        if entry["name"] == name:
+            path = GOLDEN_DIR / str(entry["file"])
+            if not path.exists():
+                pytest.fail(f"seal {seal['id']} names missing file {path}")
+            return json.loads(path.read_text())
+    pytest.fail(f"seal {seal['id']} has no fixture {name}")
+    raise AssertionError  # unreachable; pytest.fail raises
 
 
 def _strip_allowlisted(wire: dict[str, object]) -> dict[str, object]:
@@ -122,27 +171,50 @@ def test_manifest_provenance_and_tamper_seal() -> None:
     manifest = _load_manifest()
     assert manifest["golden_base_commit"] == GOLDEN_BASE_COMMIT
     assert manifest["generator_version"] == 1
-    fixtures = manifest["fixtures"]
-    assert isinstance(fixtures, list) and len(fixtures) == len(FIXTURE_NAMES)
-    for entry in fixtures:
+    assert manifest["compute_pin"] == {
+        "device": "cpu",
+        "threads": 1,
+        "deterministic_algorithms": True,
+    }
+    seals = manifest["seals"]
+    assert isinstance(seals, list) and seals
+    ids = [str(entry["id"]) for entry in seals if isinstance(entry, dict)]
+    assert len(ids) == len(set(ids)), "duplicate seal ids"
+    assert str(manifest["primary_seal"]) in ids
+    for entry in seals:
         assert isinstance(entry, dict)
-        path = GOLDEN_DIR / str(entry["file"])
-        digest = hashlib.sha256(path.read_bytes()).hexdigest()
-        assert digest == entry["sha256"], (
-            f"golden {entry['file']} drifted from MANIFEST"
-        )
+        for field in ("id", "environment", "sealed_at", "head", "reason"):
+            assert entry.get(field), f"seal {entry.get('id')} lacks {field}"
+        fixtures = entry["fixtures"]
+        assert isinstance(fixtures, list) and len(fixtures) == len(FIXTURE_NAMES)
+        for fixture in fixtures:
+            assert isinstance(fixture, dict)
+            path = GOLDEN_DIR / str(fixture["file"])
+            digest = hashlib.sha256(path.read_bytes()).hexdigest()
+            assert digest == fixture["sha256"], (
+                f"golden {fixture['file']} drifted from MANIFEST"
+            )
+    events = manifest["regeneration_events"]
+    assert isinstance(events, list) and events, (
+        "MANIFEST must record at least the CI-repair regeneration event"
+    )
+    for event in events:
+        assert isinstance(event, dict)
+        for field in ("fixture", "seal", "old_sha256", "new_sha256"):
+            assert field in event, f"regeneration event lacks {field}"
 
 
 @pytest.mark.parametrize("name", FIXTURE_NAMES)
 def test_tier1_frozen_fields_byte_identical(
     name: str, current_default_runs: dict[str, dict[str, object]]
 ) -> None:
-    golden = _strip_allowlisted(_load_golden(name))
-    current = _strip_allowlisted(current_default_runs[name])
+    current_wire = current_default_runs[name]
+    golden = _strip_allowlisted(_load_golden(name, current_wire))
+    current = _strip_allowlisted(current_wire)
     diffs = _diff_paths(golden, current)
     assert diffs == [], f"{name} legacy drift:\n" + "\n".join(diffs)
 
-    golden_wire, current_wire = _load_golden(name), current_default_runs[name]
+    golden_wire = _load_golden(name, current_wire)
     assert (
         current_wire["overall_headroom_score"] == golden_wire["overall_headroom_score"]
     )
@@ -176,8 +248,8 @@ def test_tier1_frozen_fields_byte_identical(
 def test_tier2_no_silent_new_keys(
     name: str, current_default_runs: dict[str, dict[str, object]]
 ) -> None:
-    golden = _load_golden(name)
     current = current_default_runs[name]
+    golden = _load_golden(name, current)
     new_top = set(current) - set(golden)
     assert new_top <= set(TOP_ALLOWLIST), (
         f"{name} silent top-level keys: {sorted(new_top)}"
@@ -208,10 +280,12 @@ def test_tier3_profile_isolation(name: str, profile: str) -> None:
         pytest.skip("run_analysis has no profile kwarg until W2; must activate at W2")
     from model_headroom.analysis.profiles import PROFILE_REGISTRY
 
-    golden = _strip_allowlisted(_load_golden(name))
     kwargs = gen.build_fixture_kwargs(name)
-    report = run_analysis(**kwargs, profile=profile)
+    kwargs["device"] = gen.COMPUTE_PIN_DEVICE
+    with gen.cpu_determinism():
+        report = run_analysis(**kwargs, profile=profile)
     current_wire = gen.report_to_golden_dict(report)
+    golden = _strip_allowlisted(_load_golden(name, current_wire))
     diffs = _diff_paths(golden, _strip_allowlisted(current_wire))
     assert diffs == [], f"{name} under {profile} reweighted legacy: \n" + "\n".join(
         diffs
@@ -224,8 +298,8 @@ def test_tier3_profile_isolation(name: str, profile: str) -> None:
 
 
 def test_golden_suite_is_falsifiable(monkeypatch: pytest.MonkeyPatch) -> None:
-    golden = _strip_allowlisted(_load_golden("G1"))
     baseline = gen.run_fixture_canonical("G1")
+    golden = _strip_allowlisted(_load_golden("G1", baseline))
     assert _diff_paths(golden, baseline) == []
 
     weights = scoring.DEFAULT_SIGNAL_WEIGHTS

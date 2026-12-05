@@ -49,6 +49,9 @@
       "token_count": 1000000,
       "verification_status": "verified"
     },
+    "measured_zero_disclosures": [
+      "measured_zero: R-04 grad_weight_ratio [Optimization] \u2014 status measured_zero; the legacy composite keeps the neutral prior 0.5 (numeric identity by release law); this IS a measurement: counted under --profile optimization or --profile paired"
+    ],
     "module_family_summary": {
       "effective_rank": {
         "other": {

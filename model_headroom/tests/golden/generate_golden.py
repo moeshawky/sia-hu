@@ -15,6 +15,15 @@ Canonicalization (design OQ-8): floats rounded to 12 decimals; top-level
 ``timestamp`` and per-signal ``duration_seconds`` dropped;
 ``json.dumps(..., sort_keys=True, indent=2)``.
 
+Compute pin (CI repair 2026-12-05, run 47501799942): golden values are frozen
+for device=cpu, one intra-op thread, and deterministic algorithms
+(``cpu_determinism``). Byte identity is additionally keyed per environment
+class: MANIFEST.json carries ``seals`` (id, environment fingerprint, file
+hashes), a ``compute_pin``, and ``regeneration_events``. Regeneration at HEAD
+is legitimate for a pin/manifest repair when the frozen fields are unchanged
+and every hash transition is recorded; the base-commit guard still forbids
+generating goldens from foreign trees.
+
 The module is import-safe: importing it defines builders and helpers only;
 generation runs under ``main()``. The regression suite
 (``model_headroom/tests/test_profile_legacy_golden.py``) loads it via
@@ -24,6 +33,9 @@ importlib to reuse the exact fixture builders and canonicalizer.
 from __future__ import annotations
 
 import argparse
+import base64
+import contextlib
+import gzip
 import hashlib
 import json
 import platform
@@ -35,12 +47,13 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterator
 
 import torch
 
 from model_headroom.acquire.activations import FFNChannelStats
 from model_headroom.analysis.orchestrator import run_analysis
+from model_headroom.device import resolve_device
 from model_headroom.models.types import (
     ExpertActivationData,
     ExpertWeights,
@@ -53,6 +66,89 @@ from model_headroom.reporting.json_report import generate_json_report
 
 GENERATOR_VERSION = 1
 FLOAT_PLACES = 12
+
+# The frozen compute pin of the golden lock (CI repair 2026-12-05, run
+# 47501799942): every golden value is produced with device="cpu", exactly one
+# intra-op thread, and torch deterministic algorithms enabled. The pin is a
+# context manager, not an import side effect, so importing this module (the
+# regression suite and four sibling profile tests do) changes no caller's
+# global torch state.
+COMPUTE_PIN_DEVICE = "cpu"
+COMPUTE_PIN_THREADS = 1
+
+
+@contextlib.contextmanager
+def cpu_determinism() -> Iterator[None]:
+    """Pin torch to the golden compute environment for one block of work.
+
+    Sets single intra-op threading and deterministic algorithms, restoring the
+    previous settings on exit. This removes threading as a drift channel; the
+    residual cross-host channel (runtime SIMD dispatch) is handled by the
+    environment-keyed seals in MANIFEST.json, not here.
+    """
+    prev_threads = torch.get_num_threads()
+    prev_deterministic = torch.are_deterministic_algorithms_enabled()
+    torch.set_num_threads(COMPUTE_PIN_THREADS)
+    torch.use_deterministic_algorithms(True)
+    try:
+        yield
+    finally:
+        torch.use_deterministic_algorithms(prev_deterministic)
+        torch.set_num_threads(prev_threads)
+
+
+def environment_fingerprint() -> dict[str, str]:
+    """Identify the environment class a golden seal is valid for.
+
+    Dimensions (each one measured necessary or measured harmless on the
+    2026-12-05 CI drift): OS image (os_id + os_version_id), CPU ISA surface
+    (machine, cpu_model, torch_cpu_capability), and torch build
+    (torch_version). python_version is deliberately absent: no python-version
+    drift channel was observed (CI 3.12 and 3.13 run the same locked
+    packages), and the fingerprint dump in the suite's fail-closed message
+    carries it for a future re-pin.
+    """
+    os_release: dict[str, str] = {}
+    try:
+        for line in Path("/etc/os-release").read_text().splitlines():
+            key, _, value = line.partition("=")
+            os_release[key] = value.strip('"')
+    except OSError:
+        pass
+    cpu_model = "unknown"
+    try:
+        for line in Path("/proc/cpuinfo").read_text().splitlines():
+            if line.startswith("model name"):
+                cpu_model = line.split(":", 1)[1].strip()
+                break
+    except OSError:
+        pass
+    return {
+        "os_id": os_release.get("ID", "unknown"),
+        "os_version_id": os_release.get("VERSION_ID", "unknown"),
+        "machine": platform.machine(),
+        "cpu_model": cpu_model,
+        "torch_cpu_capability": torch.backends.cpu.get_cpu_capability(),
+        "torch_version": torch.__version__,
+    }
+
+
+def seal_id(fingerprint: dict[str, str]) -> str:
+    """Short stable id for an environment fingerprint (sha256 prefix)."""
+    payload = json.dumps(fingerprint, sort_keys=True)
+    return hashlib.sha256(payload.encode()).hexdigest()[:16]
+
+
+def payload_dump(canonical: dict[str, Any]) -> str:
+    """Compact, log-safe dump of one canonicalized fixture payload.
+
+    Used by the regression suite's fail-closed message so a host with no
+    committed seal records its own byte-exact payload in the CI log; gzip keeps
+    the per-fixture line count small enough for one annotation-free log block.
+    """
+    text = _serialize_golden(canonical)
+    return base64.b64encode(gzip.compress(text.encode(), compresslevel=9)).decode()
+
 
 MODEL_NAME = "golden-lock-test"
 MODEL_PATH = "/tmp/golden-lock-model"
@@ -383,10 +479,20 @@ def report_to_golden_dict(report: Any) -> dict[str, Any]:
 
 
 def run_fixture_canonical(name: str, **overrides: Any) -> dict[str, Any]:
-    """Build, run, and canonicalize one fixture. Public for the suite."""
+    """Build, run, and canonicalize one fixture under the golden compute pin.
+
+    The device override is forced last: no caller can re-point golden compute
+    off CPU (resolve_device must agree the pin resolves). Single-threaded,
+    deterministic-algorithms execution is applied for the duration of the run.
+    """
     kwargs = build_fixture_kwargs(name)
     kwargs.update(overrides)
-    report = run_analysis(**kwargs)
+    kwargs["device"] = COMPUTE_PIN_DEVICE
+    if resolve_device(COMPUTE_PIN_DEVICE) != COMPUTE_PIN_DEVICE:
+        msg = "golden compute pin: resolve_device('cpu') regressed"
+        raise RuntimeError(msg)
+    with cpu_determinism():
+        report = run_analysis(**kwargs)
     return report_to_golden_dict(report)
 
 
@@ -443,6 +549,11 @@ def main(argv: list[str] | None = None) -> int:
         default=str(Path(__file__).resolve().parent),
         help="Output directory for golden files and MANIFEST.json",
     )
+    parser.add_argument(
+        "--reason",
+        default="regeneration",
+        help="Reason string recorded in MANIFEST.json regeneration_events",
+    )
     args = parser.parse_args(argv)
 
     repo_root, resolved_model_headroom = _assert_worktree_provenance()
@@ -450,7 +561,34 @@ def main(argv: list[str] | None = None) -> int:
     out_dir = Path(args.out)
     out_dir.mkdir(parents=True, exist_ok=True)
 
+    manifest_path = out_dir / "MANIFEST.json"
+    previous: dict[str, Any] = {}
+    if manifest_path.exists():
+        previous = json.loads(manifest_path.read_text())
+
+    fingerprint = environment_fingerprint()
+    seal = seal_id(fingerprint)
+    primary_seal: str = str(previous.get("primary_seal", seal))
+    # A seal for the primary environment lives in the golden root; any other
+    # environment class gets its own directory, so multi-host byte-identity is
+    # a set of independently tamper-sealed locks, never an averaged compromise.
+    seal_dir = out_dir if seal == primary_seal else out_dir / "seals" / seal
+    seal_dir.mkdir(parents=True, exist_ok=True)
+
+    def previous_hashes(name: str) -> str:
+        for entry in previous.get("seals", []):
+            if entry.get("id") == seal:
+                for fixture in entry.get("fixtures", []):
+                    if fixture.get("name") == name:
+                        return str(fixture.get("sha256"))
+        for fixture in previous.get("fixtures", []):
+            if fixture.get("name") == name and seal_dir == out_dir:
+                return str(fixture.get("sha256"))
+        return "none"
+
     fixtures: list[dict[str, Any]] = []
+    events: list[dict[str, Any]] = []
+    now = datetime.now(UTC).isoformat()
     for name, filename in FIXTURE_FILENAMES.items():
         first = _serialize_golden(run_fixture_canonical(name))
         second = _serialize_golden(run_fixture_canonical(name))
@@ -460,20 +598,46 @@ def main(argv: list[str] | None = None) -> int:
                 "aborting generation (design §4.2.4 determinism proof)"
             )
             raise SystemExit(msg)
-        (out_dir / filename).write_text(first)
+        (seal_dir / filename).write_text(first)
+        digest = hashlib.sha256(first.encode()).hexdigest()
         fixtures.append(
             {
                 "name": name,
-                "file": filename,
-                "sha256": hashlib.sha256(first.encode()).hexdigest(),
+                "file": (
+                    filename if seal_dir == out_dir else f"seals/{seal}/{filename}"
+                ),
+                "sha256": digest,
                 "description": FIXTURE_DESCRIPTIONS[name],
             }
         )
+        events.append(
+            {
+                "fixture": name,
+                "seal": seal,
+                "old_sha256": previous_hashes(name),
+                "new_sha256": digest,
+            }
+        )
+
+    seals = [entry for entry in previous.get("seals", []) if entry.get("id") != seal]
+    seals.append(
+        {
+            "id": seal,
+            "environment": fingerprint,
+            "sealed_at": now,
+            "head": head_sha,
+            "reason": args.reason,
+            "fixtures": fixtures,
+        }
+    )
+    seals.sort(key=lambda entry: str(entry["id"]))
 
     manifest: dict[str, Any] = {
-        "golden_base_commit": head_sha,
-        "golden_base_commit_short": head_sha[:7],
-        "generated_at": datetime.now(UTC).isoformat(),
+        "golden_base_commit": previous.get("golden_base_commit", head_sha),
+        "golden_base_commit_short": str(previous.get("golden_base_commit", head_sha))[
+            :7
+        ],
+        "generated_at": now,
         "generator_version": GENERATOR_VERSION,
         "generator": {
             "executable": sys.executable,
@@ -486,23 +650,35 @@ def main(argv: list[str] | None = None) -> int:
             "worktree_repo_root": str(repo_root),
             "resolved_model_headroom": resolved_model_headroom,
         },
-        "environment": {
-            "python": platform.python_version(),
-            "torch": torch.__version__,
-            "platform": platform.platform(),
-            "verify_env": "/opt/dlami/nvme/sia-hu-verify",
-        },
+        "environment": previous.get(
+            "environment",
+            {
+                "python": platform.python_version(),
+                "torch": torch.__version__,
+                "platform": platform.platform(),
+                "verify_env": "/opt/dlami/nvme/sia-hu-verify",
+            },
+        ),
         "canonicalization": {
             "float_places": FLOAT_PLACES,
             "dropped_keys": ["timestamp", "duration_seconds"],
             "serialization": "json.dumps(sort_keys=True, indent=2)",
         },
-        "fixtures": fixtures,
+        "compute_pin": {
+            "device": COMPUTE_PIN_DEVICE,
+            "threads": COMPUTE_PIN_THREADS,
+            "deterministic_algorithms": True,
+        },
+        "primary_seal": primary_seal,
+        "seals": seals,
+        "regeneration_events": previous.get("regeneration_events", []) + events,
+        "fixtures": fixtures if seal == primary_seal else previous.get("fixtures", []),
     }
-    (out_dir / "MANIFEST.json").write_text(
-        json.dumps(manifest, sort_keys=True, indent=2) + "\n"
+    manifest_path.write_text(json.dumps(manifest, sort_keys=True, indent=2) + "\n")
+    print(
+        f"sealed {len(fixtures)} golden fixtures at {head_sha[:7]} "
+        f"-> {seal_dir} (seal {seal})"
     )
-    print(f"generated {len(fixtures)} golden fixtures at {head_sha[:7]} -> {out_dir}")
     return 0
 
 

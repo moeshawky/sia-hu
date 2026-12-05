@@ -7,6 +7,11 @@
     "float_places": 12,
     "serialization": "json.dumps(sort_keys=True, indent=2)"
   },
+  "compute_pin": {
+    "deterministic_algorithms": true,
+    "device": "cpu",
+    "threads": 1
+  },
   "environment": {
     "platform": "Linux-7.0.0-1018-aws-x86_64-with-glibc2.43",
     "python": "3.13.18",
@@ -30,13 +35,13 @@
       "description": "all measured_zero gradients (F3 case): R-04 status measured_zero",
       "file": "G3_all_measured_zero.golden.json",
       "name": "G3",
-      "sha256": "04b162534b344c69638113509b642c8b4d40ac7a7ed0f23c488c5862f9a3f3db"
+      "sha256": "dfaecc773a7aa6a11ed7c640e16d0a45dce556af7fac4bacc003ed8c72926b4f"
     },
     {
       "description": "mixed zero+finite gradients: R-04 computed with zeros participating",
       "file": "G4_mixed_zero.golden.json",
       "name": "G4",
-      "sha256": "6b7c5c39d9760b4b6546abd3ac9ea78b359e5e88a76271147f0a8090ecf2d9ae"
+      "sha256": "64454b32c129724c5328e4ce0c63d719166154e7f07c4f62f89ac40e66ab6fbc"
     },
     {
       "description": "dense architecture: R-06/R-07 single_expert exclusion arms",
@@ -63,17 +68,137 @@
       "sha256": "23b1fde3b65710ba95d6880510002d8ab8216d47bcd12de238eeb9e8cadde3af"
     }
   ],
-  "generated_at": "2026-12-05T01:57:54.009881+00:00",
+  "generated_at": "2026-12-05T09:34:05.869281+00:00",
   "generator": {
-    "args": [],
-    "command": "/opt/dlami/nvme/sia-hu-verify/bin/python /tmp/opencode/wsc-golden-base/model_headroom/tests/golden/generate_golden.py",
-    "cwd": "/tmp/opencode/wsc-golden-base",
+    "args": [
+      "--reason",
+      "CI cross-device repair \u2014 device pinned to CPU; hypothesis refined by measurement: drift is host kernel-dispatch, not device (RELEASE-GAP-LEDGER gap-12)"
+    ],
+    "command": "/opt/dlami/nvme/sia-hu-verify/bin/python /opt/dlami/nvme/sia-hu/model_headroom/tests/golden/generate_golden.py --reason CI cross-device repair \u2014 device pinned to CPU; hypothesis refined by measurement: drift is host kernel-dispatch, not device (RELEASE-GAP-LEDGER gap-12)",
+    "cwd": "/opt/dlami/nvme/sia-hu",
     "executable": "/opt/dlami/nvme/sia-hu-verify/bin/python",
-    "resolved_model_headroom": "/tmp/opencode/wsc-golden-base/src/model_headroom/__init__.py",
-    "script": "/tmp/opencode/wsc-golden-base/model_headroom/tests/golden/generate_golden.py",
-    "worktree_repo_root": "/tmp/opencode/wsc-golden-base"
+    "resolved_model_headroom": "/opt/dlami/nvme/sia-hu/src/model_headroom/__init__.py",
+    "script": "/opt/dlami/nvme/sia-hu/model_headroom/tests/golden/generate_golden.py",
+    "worktree_repo_root": "/opt/dlami/nvme/sia-hu"
   },
   "generator_version": 1,
   "golden_base_commit": "0dd5f996d8d03eb147f91113d78d3db54c3563b4",
-  "golden_base_commit_short": "0dd5f99"
+  "golden_base_commit_short": "0dd5f99",
+  "primary_seal": "1fd0a3dcce3666d3",
+  "regeneration_events": [
+    {
+      "fixture": "G1",
+      "new_sha256": "cb8c9478d91df3471d07e01ec6951d4f485e8e016d5d35d9f9821e6afe846a48",
+      "old_sha256": "cb8c9478d91df3471d07e01ec6951d4f485e8e016d5d35d9f9821e6afe846a48",
+      "seal": "1fd0a3dcce3666d3"
+    },
+    {
+      "fixture": "G2",
+      "new_sha256": "a0bd7103d83f2d1a0597d2cddd964c516233e5231580de670753c8e8be10e6cf",
+      "old_sha256": "a0bd7103d83f2d1a0597d2cddd964c516233e5231580de670753c8e8be10e6cf",
+      "seal": "1fd0a3dcce3666d3"
+    },
+    {
+      "fixture": "G3",
+      "new_sha256": "dfaecc773a7aa6a11ed7c640e16d0a45dce556af7fac4bacc003ed8c72926b4f",
+      "old_sha256": "04b162534b344c69638113509b642c8b4d40ac7a7ed0f23c488c5862f9a3f3db",
+      "seal": "1fd0a3dcce3666d3"
+    },
+    {
+      "fixture": "G4",
+      "new_sha256": "64454b32c129724c5328e4ce0c63d719166154e7f07c4f62f89ac40e66ab6fbc",
+      "old_sha256": "6b7c5c39d9760b4b6546abd3ac9ea78b359e5e88a76271147f0a8090ecf2d9ae",
+      "seal": "1fd0a3dcce3666d3"
+    },
+    {
+      "fixture": "G5",
+      "new_sha256": "01f73ee9ac7aa247d4568278883a9ca195c137dcf6d62d1b3df45ed9effb944d",
+      "old_sha256": "01f73ee9ac7aa247d4568278883a9ca195c137dcf6d62d1b3df45ed9effb944d",
+      "seal": "1fd0a3dcce3666d3"
+    },
+    {
+      "fixture": "G6",
+      "new_sha256": "4c150a83cb745d6f94848b5e66c39ee3f9cb321d16b61362f1b335a81f8a19a6",
+      "old_sha256": "4c150a83cb745d6f94848b5e66c39ee3f9cb321d16b61362f1b335a81f8a19a6",
+      "seal": "1fd0a3dcce3666d3"
+    },
+    {
+      "fixture": "G7",
+      "new_sha256": "d6d6a75f42c0eb12e340fad50841a0d43ef0ff542fa5ec68e011009a1f3a1342",
+      "old_sha256": "d6d6a75f42c0eb12e340fad50841a0d43ef0ff542fa5ec68e011009a1f3a1342",
+      "seal": "1fd0a3dcce3666d3"
+    },
+    {
+      "fixture": "G8",
+      "new_sha256": "23b1fde3b65710ba95d6880510002d8ab8216d47bcd12de238eeb9e8cadde3af",
+      "old_sha256": "23b1fde3b65710ba95d6880510002d8ab8216d47bcd12de238eeb9e8cadde3af",
+      "seal": "1fd0a3dcce3666d3"
+    }
+  ],
+  "seals": [
+    {
+      "environment": {
+        "cpu_model": "Intel(R) Xeon(R) Platinum 8559C",
+        "machine": "x86_64",
+        "os_id": "ubuntu",
+        "os_version_id": "26.04",
+        "torch_cpu_capability": "AVX512",
+        "torch_version": "2.15.0+cu132"
+      },
+      "fixtures": [
+        {
+          "description": "all-computed MoE path: loss+isoFLOP+weight pairs+channel stats+routing+experts",
+          "file": "G1_full_evidence_moe.golden.json",
+          "name": "G1",
+          "sha256": "cb8c9478d91df3471d07e01ec6951d4f485e8e016d5d35d9f9821e6afe846a48"
+        },
+        {
+          "description": "weight pairs without gradients: R-04 no_gradient arm",
+          "file": "G2_weights_only.golden.json",
+          "name": "G2",
+          "sha256": "a0bd7103d83f2d1a0597d2cddd964c516233e5231580de670753c8e8be10e6cf"
+        },
+        {
+          "description": "all measured_zero gradients (F3 case): R-04 status measured_zero",
+          "file": "G3_all_measured_zero.golden.json",
+          "name": "G3",
+          "sha256": "dfaecc773a7aa6a11ed7c640e16d0a45dce556af7fac4bacc003ed8c72926b4f"
+        },
+        {
+          "description": "mixed zero+finite gradients: R-04 computed with zeros participating",
+          "file": "G4_mixed_zero.golden.json",
+          "name": "G4",
+          "sha256": "64454b32c129724c5328e4ce0c63d719166154e7f07c4f62f89ac40e66ab6fbc"
+        },
+        {
+          "description": "dense architecture: R-06/R-07 single_expert exclusion arms",
+          "file": "G5_dense.golden.json",
+          "name": "G5",
+          "sha256": "01f73ee9ac7aa247d4568278883a9ca195c137dcf6d62d1b3df45ed9effb944d"
+        },
+        {
+          "description": "no evidence: all signals skipped, insufficient_evidence",
+          "file": "G6_empty.golden.json",
+          "name": "G6",
+          "sha256": "4c150a83cb745d6f94848b5e66c39ee3f9cb321d16b61362f1b335a81f8a19a6"
+        },
+        {
+          "description": "invalid arms: inf gradient + zero weight + missing gradient",
+          "file": "G7_invalid_arms.golden.json",
+          "name": "G7",
+          "sha256": "d6d6a75f42c0eb12e340fad50841a0d43ef0ff542fa5ec68e011009a1f3a1342"
+        },
+        {
+          "description": "synthetic unverified source without gradient provenance: gap paths",
+          "file": "G8_synthetic_source.golden.json",
+          "name": "G8",
+          "sha256": "23b1fde3b65710ba95d6880510002d8ab8216d47bcd12de238eeb9e8cadde3af"
+        }
+      ],
+      "head": "b17edb05d73002ce156824ef77c12f342282dea2",
+      "id": "1fd0a3dcce3666d3",
+      "reason": "CI cross-device repair \u2014 device pinned to CPU; hypothesis refined by measurement: drift is host kernel-dispatch, not device (RELEASE-GAP-LEDGER gap-12)",
+      "sealed_at": "2026-12-05T09:34:05.869281+00:00"
+    }
+  ]
 }

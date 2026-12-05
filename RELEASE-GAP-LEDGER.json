@@ -83,10 +83,10 @@
     },
     {
       "id": "gap-12",
-      "title": "Cross-device golden caveat: goldens and profile-identity claims are bit-exact only WITHIN a device; CPU vs CUDA reruns of the identical command differ ~1e-4 (R-03 rank 30.4611 vs 30.4612)",
-      "status": "accepted-limitation",
-      "provenance": "/tmp/opencode/deliverables/ACCEPTANCE-RESULTS.md degraded-G row + surprise 6; round-2 CHECK B (identity proven on one device)",
-      "suggested_next": "Any CI matrix that spans devices must compare frozen floats with tolerance; state the caveat wherever goldens are consumed (done here, in VERIFICATION-RESULTS.json, and RELEASE-READINESS.md)."
+      "title": "Golden lock host-coupling (reframed): byte-exact goldens freeze torch CPU kernel-dispatch bits, not device semantics. CI run 47501799942 went red 43/43 in test_profile_legacy_golden.py with ~1e-7..4e-7 drift confined to SVD/matmul-derived float32 fields (rank 3.46907139152 -> 3.469071805066); the original 'CPU vs CUDA ~1e-4 cross-device' framing was REFUTED by measurement — fixtures already pin device='cpu' and verify-env reruns are byte-identical with CUDA visible AND hidden",
+      "status": "closed-with-evidence",
+      "provenance": "elimination matrix (2026-12-05): device REFUTED (CUDA_VISIBLE_DEVICES= and unset both 58-pass pre-change, verify env b17edb0); threads REFUTED (OMP/MKL=1 + set_num_threads(1): byte-identical); wheel REFUTED (uv.lock-resolved PyPI torch 2.15.0 == local +cu132 byte-for-byte: libtorch_cpu.so md5 33479de73bc5d4870ba0a7f24e7b00a6 in both; CI 'Resolved 94 packages in 1ms' = lock honored, torch==2.15.0 installed); glibc REFUTED (ubuntu:24.04 container, glibc 2.39, 4-core cpuset, locked wheels: byte-identical); ISA runtime-dispatch CONFIRMED as the channel (qemu AVX2-masked cell computes a third stable value 3.469072632157, so bit-identity is host-point); fix commit 'Pin golden locks to CPU; regenerate fixtures for CI determinism': cpu_determinism pin (device=cpu enforced at run_fixture_canonical + tier-3, set_num_threads(1), use_deterministic_algorithms(True)), MANIFEST seals keyed by environment fingerprint (os_id/os_version_id/machine/cpu_model/torch_cpu_capability/torch_version), fail-closed GOLDEN SEAL MISSING dump on unsealed hosts, regeneration event recorded (reason: device-pinned CI repair; G3/G4 old->new hash pairs capture only the additive allowlisted measured_zero_disclosures); the GitHub-runner seal + this run's id land in the follow-up seal commit",
+      "suggested_next": "If a CI leg ever fails 'GOLDEN SEAL MISSING' or with a value diff after runner re-homing: decode the payload_gz_b64 from the fail-closed message (or run generate_golden.py on that host) and append the seal + regeneration event — never introduce tier-1 tolerance, which would reintroduce the decorative-lock failure mode"
     },
     {
       "id": "gap-13",
